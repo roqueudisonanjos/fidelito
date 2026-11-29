@@ -196,6 +196,7 @@ class _MyBenefitsPageState extends State<MyBenefitsPage> {
                     promotion!['image_url'].toString(),
                     height: 130,
                     width: double.infinity,
+                    cacheWidth: 600,
                     fit: BoxFit.cover,
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),

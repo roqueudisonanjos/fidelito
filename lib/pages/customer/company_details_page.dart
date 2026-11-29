@@ -60,6 +60,7 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
 
   Future<void> _load() async {
     if (_companyId.isEmpty) {
+      if (!mounted) return;
       setState(() {
         _error = 'Não foi possível identificar esta empresa.';
         _loading = false;
@@ -67,54 +68,52 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
       return;
     }
     try {
-      final details = await _service.getCompanyDetails(_companyId);
-      List<Map<String, dynamic>> offers = [];
-      List<Map<String, dynamic>> rewards = [];
-      List<Map<String, dynamic>> stories = [];
-      Map<String, int> points = {};
-      bool joined = widget.company['joined'] == true;
-      try {
-        offers = await _offerService.getPublicOffers(companyId: _companyId);
-        if (widget.offerId != null) {
-          offers.sort((a, b) {
-            final aTarget = a['id']?.toString() == widget.offerId ? 1 : 0;
-            final bTarget = b['id']?.toString() == widget.offerId ? 1 : 0;
-            return bTarget.compareTo(aTarget);
-          });
-        }
-      } catch (_) {}
-      try {
-        rewards = await _service.getCompanyPromotions(_companyId);
-        rewards = rewards
-            .where((reward) => ((reward['points_required'] as num?)?.toInt() ?? 0) > 0)
-            .toList();
-      } catch (_) {}
-      try {
-        stories = await _storyService.getPublicStories(companyId: _companyId);
-      } catch (_) {}
-      Set<String> viewed = <String>{};
-      try {
-        viewed = await _publicationViewService.getViewedStoryIds();
-      } catch (_) {}
-      try {
-        points = await _customerService.getPointsByCompany();
-      } catch (_) {}
-      // Links compartilhados não trazem extras de navegação, então resolvemos a participação.
-      if (!joined) {
-        try {
-          final myPrograms = await _service.getMyPrograms();
-          joined = myPrograms.any((program) => program['company_id']?.toString() == _companyId);
-        } catch (_) {}
+      // Dispara todas as leituras independentes simultaneamente e tolera falhas
+      // nas seções complementares, mantendo os detalhes principais como base.
+      final detailsFuture = _service.getCompanyDetails(_companyId);
+      final offersFuture = _offerService.getPublicOffers(companyId: _companyId)
+          .catchError((_) => <Map<String, dynamic>>[]);
+      final rewardsFuture = _service.getCompanyPromotions(_companyId)
+          .catchError((_) => <Map<String, dynamic>>[]);
+      final storiesFuture = _storyService.getPublicStories(companyId: _companyId)
+          .catchError((_) => <Map<String, dynamic>>[]);
+      final viewedFuture = _publicationViewService.getViewedStoryIds()
+          .catchError((_) => <String>{});
+      final pointsFuture = _customerService.getPointsByCompany()
+          .catchError((_) => <String, int>{});
+      final programsFuture = widget.company['joined'] == true
+          ? Future.value(<Map<String, dynamic>>[])
+          : _service.getMyPrograms().catchError((_) => <Map<String, dynamic>>[]);
+      final ratingFuture = _ratingService.getStats([_companyId])
+          .catchError((_) => <String, Map<String, dynamic>>{});
+
+      final details = await detailsFuture;
+      final results = await Future.wait([
+        offersFuture, rewardsFuture, storiesFuture, viewedFuture,
+        pointsFuture, programsFuture, ratingFuture,
+      ]);
+      var offers = results[0] as List<Map<String, dynamic>>;
+      final rewards = (results[1] as List<Map<String, dynamic>>)
+          .where((reward) => ((reward['points_required'] as num?)?.toInt() ?? 0) > 0)
+          .toList();
+      final stories = results[2] as List<Map<String, dynamic>>;
+      final viewed = results[3] as Set<String>;
+      final points = results[4] as Map<String, int>;
+      final programs = results[5] as List<Map<String, dynamic>>;
+      final ratings = results[6] as Map<String, Map<String, dynamic>>;
+      final joined = widget.company['joined'] == true ||
+          programs.any((program) => program['company_id']?.toString() == _companyId);
+      if (widget.offerId != null) {
+        offers.sort((a, b) {
+          final aTarget = a['id']?.toString() == widget.offerId ? 1 : 0;
+          final bTarget = b['id']?.toString() == widget.offerId ? 1 : 0;
+          return bTarget.compareTo(aTarget);
+        });
       }
-      double? ratingAverage;
-      int ratingCount = 0;
-      int? myRating;
-      try {
-        final rating = (await _ratingService.getStats([_companyId]))[_companyId];
-        ratingAverage = (rating?['average_rating'] as num?)?.toDouble();
-        ratingCount = (rating?['rating_count'] as num?)?.toInt() ?? 0;
-        myRating = (rating?['my_rating'] as num?)?.toInt();
-      } catch (_) {}
+      final rating = ratings[_companyId];
+      final ratingAverage = (rating?['average_rating'] as num?)?.toDouble();
+      final ratingCount = (rating?['rating_count'] as num?)?.toInt() ?? 0;
+      final myRating = (rating?['my_rating'] as num?)?.toInt();
       if (!mounted) return;
       setState(() {
         _ratingAverage = ratingAverage;
@@ -237,6 +236,22 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
   }
 
   String _imageOf(Map<String, dynamic> item) => item['image_url']?.toString() ?? '';
+
+  /// Retorna todas as mídias da publicação, preservando a ordem e evitando
+  /// duplicar a imagem de capa quando ela também estiver em media_urls.
+  List<String> _publicationMediaUrls(Map<String, dynamic> publication) {
+    final urls = <String>[];
+    final rawMedia = publication['media_urls'];
+    if (rawMedia is List) {
+      for (final item in rawMedia) {
+        final url = item?.toString().trim() ?? '';
+        if (url.isNotEmpty && !urls.contains(url)) urls.add(url);
+      }
+    }
+    final cover = _imageOf(publication).trim();
+    if (cover.isNotEmpty && !urls.contains(cover)) urls.insert(0, cover);
+    return urls;
+  }
 
   void _openFullscreen(String url, [List<String>? urls, String? description]) =>
       showFullscreenMediaGallery(context, urls: urls ?? [url], description: description);
@@ -420,6 +435,7 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
                         image,
                         height: 200,
                         width: double.infinity,
+                        cacheWidth: 900,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
@@ -928,7 +944,8 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
   }
 
   Widget _rewardCard(Map<String, dynamic> reward) {
-    final image = _imageOf(reward);
+    final mediaUrls = _publicationMediaUrls(reward);
+    final image = mediaUrls.isNotEmpty ? mediaUrls.first : '';
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
@@ -941,16 +958,12 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
           imageUrl: image.isEmpty ? null : image,
           imageSize: _imageSize,
           blocks: _rewardBlocks(reward),
-          mediaCount: reward['media_urls'] is List && (reward['media_urls'] as List).length > 1
-              ? (reward['media_urls'] as List).length
-              : 1,
-          onImageTap: image.isEmpty
+          mediaCount: mediaUrls.length,
+          onImageTap: mediaUrls.isEmpty
               ? null
               : () => _openFullscreen(
                     image,
-                    List<String>.from(
-                      reward['media_urls'] is List ? reward['media_urls'] as List : [image],
-                    ),
+                    mediaUrls,
                     reward['description']?.toString(),
                   ),
         ),

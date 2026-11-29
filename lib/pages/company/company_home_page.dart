@@ -83,71 +83,84 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
     });
 
     try {
-      // --------------------------------------------------------
-      // CARREGA DASHBOARD
-      // --------------------------------------------------------
-
-      final dashboardData = await _dashboardService.loadDashboard();
-
-      // --------------------------------------------------------
-      // USUÁRIO LOGADO
-      // --------------------------------------------------------
-
       final user = _supabase.auth.currentUser;
-
       if (user == null) {
         throw Exception('Usuário não autenticado.');
       }
 
-      // --------------------------------------------------------
-      // BUSCA EMPRESA
-      // --------------------------------------------------------
+      // A tela de fidelidade não precisa carregar dashboard, avaliações ou
+      // solicitações de QR. Antes ela executava todas essas consultas também,
+      // embora exibisse apenas as recompensas. Mantemos essa rota leve.
+      if (widget.showOnlyPromotions) {
+        final company = await _supabase
+            .from('companies')
+            .select('id, name, description, logo_url')
+            .eq('owner_id', user.id)
+            .maybeSingle();
 
-      final company = await _supabase
-          .from('companies')
-          .select()
-          .eq('owner_id', user.id)
-          .maybeSingle();
+        if (company == null) {
+          throw Exception('Nenhuma empresa encontrada para este usuário.');
+        }
 
-      if (company == null) {
-        throw Exception('Nenhuma empresa encontrada para este usuário.');
+        final companyId = company['id']?.toString();
+        if (companyId == null || companyId.isEmpty) {
+          throw Exception('Não foi possível identificar a empresa.');
+        }
+
+        final promotions = await _promotionService.getCompanyPromotions(companyId);
+        if (!mounted) return;
+
+        setState(() {
+          _companyId = companyId;
+          _companyData = CompanyDashboardData(
+            companyId: companyId,
+            companyName: company['name']?.toString() ?? 'Empresa',
+            companyDescription: company['description']?.toString(),
+            companyLogoUrl: company['logo_url']?.toString(),
+            benefitsUsed: 0,
+            customersServed: 0,
+            totalQrCodes: 0,
+            activeQrCodes: 0,
+            usedQrCodes: 0,
+          );
+          _promotions = promotions
+              .where((item) => ((item['points_required'] as num?)?.toInt() ?? 0) > 0)
+              .toList();
+          _loading = false;
+        });
+        return;
       }
 
-      final companyId = company['id']?.toString();
-
-      if (companyId == null || companyId.isEmpty) {
-        throw Exception('Não foi possível identificar a empresa.');
-      }
-
-      // --------------------------------------------------------
-      // BUSCA AVALIAÇÃO DA EMPRESA
-      // --------------------------------------------------------
+      // O dashboard já retorna o ID e os dados básicos da empresa. Evita uma
+      // segunda consulta idêntica à tabela companies.
+      final dashboardData = await _dashboardService.loadDashboard();
+      final companyId = dashboardData.companyId;
 
       double? ratingAverage;
       int ratingCount = 0;
-      try {
-        final rating = (await _ratingService.getStats([companyId]))[companyId];
-        ratingAverage = (rating?['average_rating'] as num?)?.toDouble();
-        ratingCount = (rating?['rating_count'] as num?)?.toInt() ?? 0;
-      } catch (_) {}
-
-      // --------------------------------------------------------
-      // BUSCA BENEFÍCIOS
-      // --------------------------------------------------------
-
-      final promotions = await _promotionService.getCompanyPromotions(
-        companyId,
-      );
-
       int pendingStaticQrRequests = 0;
-      try {
-        final pendingRows = await _supabase
-            .from('qr_point_requests')
-            .select('id')
-            .eq('company_id', companyId)
-            .eq('status', 'pending');
-        pendingStaticQrRequests = pendingRows.length;
-      } catch (_) {}
+      // Consultas independentes são executadas em paralelo para reduzir o
+      // tempo total de carregamento da Home. A lista de recompensas não é
+      // necessária na Home: ela é carregada sob demanda na tela Fidelidade.
+      await Future.wait([
+        () async {
+          try {
+            final rating = (await _ratingService.getStats([companyId]))[companyId];
+            ratingAverage = (rating?['average_rating'] as num?)?.toDouble();
+            ratingCount = (rating?['rating_count'] as num?)?.toInt() ?? 0;
+          } catch (_) {}
+        }(),
+        () async {
+          try {
+            final pendingRows = await _supabase
+                .from('qr_point_requests')
+                .select('id')
+                .eq('company_id', companyId)
+                .eq('status', 'pending');
+            pendingStaticQrRequests = pendingRows.length;
+          } catch (_) {}
+        }(),
+      ]);
 
       if (!mounted) return;
 
@@ -156,12 +169,6 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
         _companyId = companyId;
         _ratingAverage = ratingAverage;
         _ratingCount = ratingCount;
-
-        // Recompensas sem pontos foram convertidas em ofertas pela migration.
-        // Não as reapresentamos no gerenciador de fidelidade.
-        _promotions = promotions
-            .where((item) => ((item['points_required'] as num?)?.toInt() ?? 0) > 0)
-            .toList();
         _pendingStaticQrRequests = pendingStaticQrRequests;
         _loading = false;
       });
@@ -172,7 +179,6 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
       });
     } catch (e) {
       if (!mounted) return;
-
       setState(() {
         _loading = false;
         _error = e.toString().replaceFirst('Exception: ', '');

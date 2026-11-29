@@ -56,67 +56,53 @@ class CompanyDashboardService {
     final companyId = company['id'].toString();
 
     // ============================================================
-    // 2. BUSCAR TRANSAÇÕES DA EMPRESA
-    // ============================================================
-
-    final transactions = await _supabase
-        .from('loyalty_transactions')
-        .select('id, customer_id, type, points, promotion_id, created_at')
-        .eq('company_id', companyId);
-
-    // ============================================================
-    // 3. CLIENTES ATENDIDOS
+    // 2. BUSCAR TRANSAÇÕES E QR CODES EM PARALELO
     //
-    // Consideramos clientes únicos que possuem alguma
-    // transação com a empresa.
+    // Só selecionamos as colunas usadas no cálculo. As duas consultas
+    // não dependem uma da outra, então executá-las juntas reduz a espera.
+    // ============================================================
+
+    final results = await Future.wait([
+      _supabase
+          .from('loyalty_transactions')
+          .select('customer_id, type')
+          .eq('company_id', companyId),
+      _supabase
+          .from('qr_codes')
+          .select('active, used_at')
+          .eq('company_id', companyId),
+    ]);
+
+    final transactions = results[0] as List;
+    final qrCodes = results[1] as List;
+
+    // ============================================================
+    // 3. CLIENTES ATENDIDOS E BENEFÍCIOS UTILIZADOS
     // ============================================================
 
     final customerIds = <String>{};
-
-    for (final transaction in transactions) {
-      final customerId = transaction['customer_id'];
-
-      if (customerId != null) {
-        customerIds.add(customerId.toString());
-      }
-    }
-
-    // ============================================================
-    // 4. BENEFÍCIOS UTILIZADOS
-    //
-    // redeem = resgate de recompensa/pontos.
-    // ============================================================
-
     int benefitsUsed = 0;
 
     for (final transaction in transactions) {
-      final type = transaction['type']?.toString();
-
-      if (type == 'redeem') {
+      final customerId = transaction['customer_id'];
+      if (customerId != null) {
+        customerIds.add(customerId.toString());
+      }
+      if (transaction['type']?.toString() == 'redeem') {
         benefitsUsed++;
       }
     }
 
     // ============================================================
-    // 5. QR CODES
+    // 4. CONTABILIZAR QR CODES
     // ============================================================
-
-    final qrCodes = await _supabase
-        .from('qr_codes')
-        .select('id, active, used_at')
-        .eq('company_id', companyId);
 
     int activeQrCodes = 0;
     int usedQrCodes = 0;
 
     for (final qr in qrCodes) {
-      if (qr['active'] == true) {
-        activeQrCodes++;
-      }
-
-      if (qr['used_at'] != null) {
-        usedQrCodes++;
-      }
+      if (qr['active'] == true) activeQrCodes++;
+      if (qr['used_at'] != null) usedQrCodes++;
     }
 
     // ============================================================

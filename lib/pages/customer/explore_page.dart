@@ -56,6 +56,7 @@ class _ExplorePageState extends State<ExplorePage> {
   }
 
   Future<void> _initializeLocationAndLoad() async {
+    // A busca e a lista não ficam aguardando GPS/geocodificação.
     try {
       final profile = await _profileService.getProfile();
       final savedCity = profile?['city']?.toString() ?? '';
@@ -64,23 +65,26 @@ class _ExplorePageState extends State<ExplorePage> {
       if (savedCity.trim().isNotEmpty) {
         _cityController.text = savedCity;
         _stateController.text = savedState;
-      } else {
-        // Sem cidade salva, solicita a localização do dispositivo para
-        // mostrar primeiro as empresas próximas. Se a permissão for negada,
-        // a tela continua funcionando com busca manual.
-        try {
-          final location = await _locationService.getCityAndState();
-          _cityController.text = location['city'] ?? '';
-          _stateController.text = location['state'] ?? '';
-        } catch (_) {
-          // Não bloquear a exploração caso a localização não esteja disponível.
-        }
       }
     } catch (_) {
-      // O perfil pode estar indisponível; ainda permitimos busca manual.
+      // A exploração também funciona sem perfil carregado.
     }
+    if (!mounted) return;
     _locationInitialized = true;
     await _load();
+
+    // Localização automática é complementar e atualiza a lista quando disponível.
+    if (_cityController.text.trim().isEmpty) {
+      try {
+        final location = await _locationService.getCityAndState();
+        if (!mounted || _cityController.text.trim().isNotEmpty) return;
+        _cityController.text = location['city'] ?? '';
+        _stateController.text = location['state'] ?? '';
+        if (_cityController.text.trim().isNotEmpty) await _load();
+      } catch (_) {
+        // Permite busca manual quando GPS/permissão não estiver disponível.
+      }
+    }
   }
 
   Future<void> _fillLocation() async {
@@ -124,18 +128,59 @@ class _ExplorePageState extends State<ExplorePage> {
         offersFuture,
       ]);
       final loadedCompanies = List<Map<String, dynamic>>.from(results[0]);
+      final loadedPromotions = List<Map<String, dynamic>>.from(results[1]);
+      final loadedOffers = List<Map<String, dynamic>>.from(results[2]);
+
+      // Busca avaliações de todas as empresas exibidas nas três abas em uma única consulta.
+      final companyIds = <String>{
+        ...loadedCompanies.map((company) => company['id']?.toString() ?? ''),
+        ...loadedOffers.map((offer) {
+          final company = Map<String, dynamic>.from(offer['companies'] ?? {});
+          return company['id']?.toString() ?? '';
+        }),
+        ...loadedPromotions.map((promotion) {
+          final company = Map<String, dynamic>.from(
+            promotion['company'] ?? promotion['companies'] ?? {},
+          );
+          return company['id']?.toString() ?? '';
+        }),
+      }..removeWhere((id) => id.isEmpty);
+
       try {
-        final ratings = await _companyRatingService.getStats(loadedCompanies.map((c) => c['id'].toString()).toList());
-        for (final company in loadedCompanies) {
+        final ratings = companyIds.isEmpty
+            ? <String, Map<String, dynamic>>{}
+            : await _companyRatingService.getStats(companyIds.toList());
+
+        void applyRating(Map<String, dynamic> company) {
           final rating = ratings[company['id']?.toString()];
           company['rating_average'] = rating?['average_rating'];
           company['rating_count'] = rating?['rating_count'] ?? 0;
+        }
+
+        for (final company in loadedCompanies) {
+          applyRating(company);
+        }
+        for (final offer in loadedOffers) {
+          final company = Map<String, dynamic>.from(offer['companies'] ?? {});
+          applyRating(company);
+          offer['companies'] = company;
+        }
+        for (final promotion in loadedPromotions) {
+          final company = Map<String, dynamic>.from(
+            promotion['company'] ?? promotion['companies'] ?? {},
+          );
+          applyRating(company);
+          if (promotion.containsKey('company')) {
+            promotion['company'] = company;
+          } else {
+            promotion['companies'] = company;
+          }
         }
       } catch (_) {}
       if (!mounted) return;
       setState(() {
         _companies = loadedCompanies;
-        _promotions = results[1];
+        _promotions = loadedPromotions;
         _companies.sort((a, b) {
           final aInterested = _customerInterests.contains(a['category']?.toString());
           final bInterested = _customerInterests.contains(b['category']?.toString());
@@ -148,7 +193,7 @@ class _ExplorePageState extends State<ExplorePage> {
           final bInterested = _customerInterests.contains(companyB['category']?.toString());
           return (bInterested ? 1 : 0).compareTo(aInterested ? 1 : 0);
         });
-        _offers = results[2].where((offer) {
+        _offers = loadedOffers.where((offer) {
           final company = Map<String, dynamic>.from(offer['companies'] ?? {});
           final cityMatch = city.isEmpty || (company['city']?.toString().toLowerCase() ?? '').contains(city.toLowerCase());
           final stateMatch = state.isEmpty || (company['state']?.toString().toUpperCase() ?? '') == state.toUpperCase();
@@ -266,12 +311,35 @@ class _ExplorePageState extends State<ExplorePage> {
 
   static const int _descriptionMaxChars = 80;
   static const double _offerImageSize = 110;
+  static const double _rewardImageSize = 76;
   static const EdgeInsets _offerPadding = EdgeInsets.fromLTRB(12, 12, 12, 8);
 
   String _limitText(String text, [int max = _descriptionMaxChars]) {
     final trimmed = text.trim();
     if (trimmed.length <= max) return trimmed;
     return '${trimmed.substring(0, max).trimRight()}…';
+  }
+
+  List<String> _publicationMediaUrls(Map<String, dynamic> publication) {
+    final urls = <String>[];
+    final media = publication['media_urls'];
+    if (media is List) {
+      for (final item in media) {
+        final url = item?.toString().trim() ?? '';
+        if (url.isNotEmpty && !urls.contains(url)) urls.add(url);
+      }
+    }
+    final cover = publication['image_url']?.toString().trim() ?? '';
+    if (cover.isNotEmpty && !urls.contains(cover)) urls.insert(0, cover);
+    return urls;
+  }
+
+  Widget _companyRating(Map<String, dynamic> company) {
+    return CompanyRatingDisplay(
+      average: (company['rating_average'] as num?)?.toDouble(),
+      count: (company['rating_count'] as num?)?.toInt() ?? 0,
+      compact: true
+    );
   }
 
   DateTime? _endDate(Map<String, dynamic> item) {
@@ -297,41 +365,47 @@ class _ExplorePageState extends State<ExplorePage> {
     final bodyStyle = Theme.of(context).textTheme.bodyMedium!;
     final primary = Theme.of(context).colorScheme.primary;
 
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        CircleAvatar(
-          radius: 10,
-          backgroundImage: logo.isNotEmpty ? NetworkImage(logo) : null,
-          child: logo.isEmpty ? const Icon(Icons.storefront, size: 12) : null,
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: bodyStyle.copyWith(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: primary,
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 10,
+              backgroundImage: logo.isNotEmpty ? NetworkImage(logo) : null,
+              child: logo.isEmpty ? const Icon(Icons.storefront, size: 12) : null,
             ),
-          ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: bodyStyle.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: primary,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Compartilhar oferta',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+              padding: EdgeInsets.zero,
+              onPressed: () => ShareService.shareOffer(
+                companyName: name,
+                title: offer['title']?.toString() ?? 'Oferta',
+                description: offer['description']?.toString(),
+                companyLogoUrl: company['logo_url']?.toString(),
+                companyId: company['id']?.toString(),
+                offerId: offer['id']?.toString(),
+              ),
+              icon: const Icon(Icons.share_outlined),
+            ),
+          ],
         ),
-        IconButton(
-          tooltip: 'Compartilhar oferta',
-          visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-          padding: EdgeInsets.zero,
-          onPressed: () => ShareService.shareOffer(
-            companyName: name,
-            title: offer['title']?.toString() ?? 'Oferta',
-            description: offer['description']?.toString(),
-            companyLogoUrl: company['logo_url']?.toString(),
-            companyId: company['id']?.toString(),
-            offerId: offer['id']?.toString(),
-          ),
-          icon: const Icon(Icons.share_outlined),
-        ),
+        _companyRating(company),
       ],
     );
   }
@@ -346,7 +420,7 @@ class _ExplorePageState extends State<ExplorePage> {
     final bodyStyle = Theme.of(context).textTheme.bodyMedium!;
 
     return [
-      FloatBlock.widget(_offerHeader(offer, company), height: 36, spacing: 6),
+      FloatBlock.widget(_offerHeader(offer, company), height: 54, spacing: 6),
       FloatBlock.text(
         offer['title']?.toString() ?? 'Oferta',
         bodyStyle.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
@@ -375,7 +449,8 @@ class _ExplorePageState extends State<ExplorePage> {
 
   Widget _offerCard(Map<String, dynamic> offer) {
     final company = Map<String, dynamic>.from(offer['companies'] ?? {});
-    final image = offer['image_url']?.toString() ?? '';
+    final mediaUrls = _publicationMediaUrls(offer);
+    final image = mediaUrls.isNotEmpty ? mediaUrls.first : '';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -396,11 +471,11 @@ class _ExplorePageState extends State<ExplorePage> {
           imageUrl: image.isEmpty ? null : image,
           imageSize: _offerImageSize,
           blocks: _offerBlocks(offer),
-          mediaCount: offer['media_urls'] is List && (offer['media_urls'] as List).length > 1 ? (offer['media_urls'] as List).length : 1,
+          mediaCount: mediaUrls.length,
           onImageTap: image.isEmpty ? null : () async {
             await _publicationViewService.recordView(type: 'offer', id: offer['id'].toString());
             if (!mounted) return;
-            await showFullscreenMediaGallery(context, urls: List<String>.from(offer['media_urls'] is List ? offer['media_urls'] as List : [image]), description: offer['description']?.toString());
+            await showFullscreenMediaGallery(context, urls: mediaUrls, description: offer['description']?.toString());
           },
         ),
       ),
@@ -734,6 +809,7 @@ class _ExplorePageState extends State<ExplorePage> {
   }
 
   Widget _promotionCard(Map<String, dynamic> promotion) {
+    final mediaUrls = _publicationMediaUrls(promotion);
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       clipBehavior: Clip.antiAlias,
@@ -752,10 +828,17 @@ class _ExplorePageState extends State<ExplorePage> {
         },
         child: FloatingImageCard(
           padding: _offerPadding,
-          imageUrl: promotion['image_url']?.toString(),
+          imageUrl: mediaUrls.isNotEmpty ? mediaUrls.first : null,
+          imageSize: _rewardImageSize,
           blocks: _rewardBlocks(promotion),
-          mediaCount: promotion['media_urls'] is List && (promotion['media_urls'] as List).length > 1 ? (promotion['media_urls'] as List).length : 1,
-          onImageTap: (promotion['image_url']?.toString().isNotEmpty ?? false) ? () => showFullscreenMediaGallery(context, urls: List<String>.from(promotion['media_urls'] is List ? promotion['media_urls'] as List : [promotion['image_url']]), description: promotion['description']?.toString()) : null,
+          mediaCount: mediaUrls.length,
+          onImageTap: mediaUrls.isNotEmpty
+              ? () => showFullscreenMediaGallery(
+                    context,
+                    urls: mediaUrls,
+                    description: promotion['description']?.toString(),
+                  )
+              : null,
         ),
       ),
     );
@@ -791,7 +874,7 @@ class _ExplorePageState extends State<ExplorePage> {
     final primary = Theme.of(context).colorScheme.primary;
 
     return [
-      FloatBlock.widget(_rewardHeader(promotion, company), height: 36, spacing: 6),
+      FloatBlock.widget(_rewardHeader(promotion, company), height: 54, spacing: 6),
       FloatBlock.text(
         promotion['title']?.toString() ?? 'Promoção',
         bodyStyle.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
@@ -850,43 +933,49 @@ class _ExplorePageState extends State<ExplorePage> {
     final bodyStyle = Theme.of(context).textTheme.bodyMedium!;
     final primary = Theme.of(context).colorScheme.primary;
 
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        CircleAvatar(
-          radius: 10,
-          backgroundImage: logo.isNotEmpty ? NetworkImage(logo) : null,
-          child: logo.isEmpty ? const Icon(Icons.storefront, size: 12) : null,
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: bodyStyle.copyWith(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: primary,
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 10,
+              backgroundImage: logo.isNotEmpty ? NetworkImage(logo) : null,
+              child: logo.isEmpty ? const Icon(Icons.storefront, size: 12) : null,
             ),
-          ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: bodyStyle.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: primary,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Compartilhar recompensa',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+              padding: EdgeInsets.zero,
+              onPressed: () => ShareService.sharePromotion(
+                companyName: name,
+                title: promotion['title']?.toString() ?? 'Recompensa',
+                type: promotion['type']?.toString() ?? '',
+                discountPercentage: promotion['discount_percentage']?.toString(),
+                giftDescription: promotion['gift_description']?.toString(),
+                description: promotion['description']?.toString(),
+                companyLogoUrl: company['logo_url']?.toString(),
+                companyId: company['id']?.toString(),
+              ),
+              icon: const Icon(Icons.share_outlined),
+            ),
+          ],
         ),
-        IconButton(
-          tooltip: 'Compartilhar recompensa',
-          visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-          padding: EdgeInsets.zero,
-          onPressed: () => ShareService.sharePromotion(
-            companyName: name,
-            title: promotion['title']?.toString() ?? 'Recompensa',
-            type: promotion['type']?.toString() ?? '',
-            discountPercentage: promotion['discount_percentage']?.toString(),
-            giftDescription: promotion['gift_description']?.toString(),
-            description: promotion['description']?.toString(),
-            companyLogoUrl: company['logo_url']?.toString(),
-            companyId: company['id']?.toString(),
-          ),
-          icon: const Icon(Icons.share_outlined),
-        ),
+        _companyRating(company),
       ],
     );
   }

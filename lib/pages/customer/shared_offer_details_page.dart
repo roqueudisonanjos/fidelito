@@ -96,7 +96,7 @@ class _SharedOfferDetailsPageState extends State<SharedOfferDetailsPage> {
                           showFullscreenMediaGallery(context, urls: offerMedia, description: offerData['description']?.toString());
                         },
                         child: Stack(children: [
-                          ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.network(offerData['image_url'].toString(), width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())),
+                          ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.network(offerData['image_url'].toString(), width: double.infinity, cacheWidth: 1000, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())),
                           if (offerMedia.length > 1)
                             Positioned(right: 10, bottom: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(20)), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.collections, color: Colors.white, size: 16), const SizedBox(width: 5), Text('${offerMedia.length} mídias', style: const TextStyle(color: Colors.white, fontSize: 12))]))),
                         ]),

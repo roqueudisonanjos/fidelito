@@ -45,26 +45,35 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
     try {
       final id = await _service.getOwnedCompanyId();
 
+      // Após descobrir o ID, as consultas são independentes. Carregá-las em
+      // paralelo evita somar a latência de cada chamada ao Supabase.
       Map<String, dynamic>? companyRow;
-      try {
-        companyRow = await Supabase.instance.client
-            .from('companies')
-            .select('name, logo_url')
-            .eq('id', id)
-            .maybeSingle();
-      } catch (_) {
-        // Sem nome/logo, o compartilhamento ainda funciona com valores padrão.
-      }
-
-      final offers = await _service.getMyOffers(id);
-      final stories = await _storyService.getMyStories(id);
-
+      List<Map<String, dynamic>> offers = [];
+      List<Map<String, dynamic>> stories = [];
       Map<String, int> viewCounts = {};
-      try {
-        viewCounts = await _viewService.getCompanyCounts(id);
-      } catch (_) {
-        // A tela de divulgação continua acessível mesmo se a métrica estiver indisponível.
-      }
+
+      await Future.wait([
+        () async {
+          try {
+            companyRow = await Supabase.instance.client
+                .from('companies')
+                .select('name, logo_url')
+                .eq('id', id)
+                .maybeSingle();
+          } catch (_) {}
+        }(),
+        () async {
+          offers = await _service.getMyOffers(id);
+        }(),
+        () async {
+          stories = await _storyService.getMyStories(id);
+        }(),
+        () async {
+          try {
+            viewCounts = await _viewService.getCompanyCounts(id);
+          } catch (_) {}
+        }(),
+      ]);
 
       if (!mounted) return;
       setState(() {

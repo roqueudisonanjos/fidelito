@@ -239,72 +239,70 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
   }
 
   Future<void> loadData() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
+    if (mounted) {
+      setState(() {
+        loading = true;
+        error = null;
+      });
+    }
     try {
       final profile = await customerService.getProfile();
-      final results = await Future.wait([
+      final city = profile?['city']?.toString().trim() ?? '';
+      final state = profile?['state']?.toString().trim() ?? '';
+
+      // Consultas independentes começam juntas para reduzir o tempo total da Home.
+      final coreFuture = Future.wait([
         customerService.getPointsByCompany(),
         customerService.getPromotions(),
         customerService.getTransactions(),
         _loadOffersSafely(profile),
+        _loadCompaniesSafely(profile),
+        _publicationViewService.getViewedStoryIds().catchError((_) => <String>{}),
+        if (city.isNotEmpty && state.isNotEmpty)
+          _companyStoryService.getPublicStories(city: city, state: state)
+              .catchError((_) => <Map<String, dynamic>>[])
+        else
+          Future.value(<Map<String, dynamic>>[]),
       ]);
+      final results = await coreFuture;
       final loadedCompanyPoints = results[0] as Map<String, int>;
       final loadedPromotions = (results[1] as List<Promotion>)
-          .where((promotion) => promotion.pointsRequired > 0)
-          .toList();
+          .where((promotion) => promotion.pointsRequired > 0).toList();
       final loadedTransactions = results[2] as List<LoyaltyTransaction>;
       final loadedOffers = results[3] as List<Map<String, dynamic>>;
-      final loadedCompanies = await _loadCompaniesSafely(profile);
-      final city = profile?['city']?.toString().trim() ?? '';
-      final state = profile?['state']?.toString().trim() ?? '';
-      List<Map<String, dynamic>> loadedStories = [];
-      if (city.isNotEmpty && state.isNotEmpty) {
-        try {
-          loadedStories = await _companyStoryService.getPublicStories(
-            city: city,
-            state: state,
-          );
-        } catch (_) {
-          loadedStories = [];
-        }
-      }
-      final loadedInterests = Set<String>.from(profile?['customer_interests'] ?? const []);
-      final viewedStories = await _publicationViewService.getViewedStoryIds();
+      final loadedCompanies = results[4] as List<Map<String, dynamic>>;
+      final viewedStories = results[5] as Set<String>;
+      final loadedStories = results[6] as List<Map<String, dynamic>>;
+      final interests = Set<String>.from(profile?['customer_interests'] ?? const []);
+
       loadedStories.sort((a, b) {
         final aSeen = viewedStories.contains(a['id']?.toString()) ? 1 : 0;
         final bSeen = viewedStories.contains(b['id']?.toString()) ? 1 : 0;
         return aSeen.compareTo(bSeen);
       });
-      try {
-        final ratings = await _companyRatingService.getStats(
-          loadedCompanies.map((c) => c['id'].toString()).toList(),
-        );
-        for (final company in loadedCompanies) {
-          final rating = ratings[company['id']?.toString()];
-          company['rating_average'] = rating?['average_rating'];
-          company['rating_count'] = rating?['rating_count'] ?? 0;
-        }
-      } catch (_) {}
       loadedOffers.sort((a, b) {
-        final categoryA = (a['companies']?['category']?.toString() ?? '');
-        final categoryB = (b['companies']?['category']?.toString() ?? '');
-        final scoreA = loadedInterests.contains(categoryA) ? 1 : 0;
-        final scoreB = loadedInterests.contains(categoryB) ? 1 : 0;
+        final scoreA = interests.contains(a['companies']?['category']?.toString()) ? 1 : 0;
+        final scoreB = interests.contains(b['companies']?['category']?.toString()) ? 1 : 0;
         return scoreB.compareTo(scoreA);
       });
+
+      // Uma única consulta de avaliações cobre empresas, ofertas e recompensas.
       final companyIdsForRatings = <String>{
+        for (final company in loadedCompanies) (company['id'] ?? '').toString(),
         for (final offer in loadedOffers) (offer['companies']?['id'] ?? '').toString(),
         for (final promotion in loadedPromotions) promotion.companyId,
       }..removeWhere((id) => id.isEmpty || id == 'null');
       Map<String, dynamic> loadedRatings = {};
-      try {
-        loadedRatings = await _companyRatingService.getStats(
-          companyIdsForRatings.toList(),
-        );
-      } catch (_) {}
+      if (companyIdsForRatings.isNotEmpty) {
+        try {
+          loadedRatings = await _companyRatingService.getStats(companyIdsForRatings.toList());
+        } catch (_) {}
+      }
+      for (final company in loadedCompanies) {
+        final rating = loadedRatings[company['id']?.toString()];
+        company['rating_average'] = rating?['average_rating'];
+        company['rating_count'] = rating?['rating_count'] ?? 0;
+      }
       if (!mounted) return;
       setState(() {
         _ratings = loadedRatings;
@@ -319,9 +317,7 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
         companies = loadedCompanies;
         loading = false;
       });
-      if (!_locationPromptShown &&
-          ((profile?['city']?.toString().trim() ?? '').isEmpty ||
-              (profile?['state']?.toString().trim() ?? '').isEmpty)) {
+      if (!_locationPromptShown && (city.isEmpty || state.isEmpty)) {
         _locationPromptShown = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _showLocationSetupNotice();
