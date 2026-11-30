@@ -37,7 +37,7 @@ class CompanyOfferService {
 
   Future<void> saveOffer({String? id, required String companyId, required String title,
       String? description, String? imageUrl, List<String>? mediaUrls, required DateTime start, required DateTime end,
-      required bool active}) async {
+      required bool active, int? priceCents, int pointsReward = 0}) async {
     if (title.trim().isEmpty) throw Exception('Informe o título da oferta.');
     if (!end.isAfter(start)) throw Exception('A data final deve ser posterior à inicial.');
     final payload = {
@@ -45,7 +45,8 @@ class CompanyOfferService {
       'image_url': (mediaUrls != null && mediaUrls.isNotEmpty) ? mediaUrls.first : ((imageUrl?.trim().isEmpty ?? true) ? null : imageUrl?.trim()),
       'media_urls': mediaUrls ?? ((imageUrl?.trim().isNotEmpty ?? false) ? [imageUrl!.trim()] : []),
       'starts_at': start.toUtc().toIso8601String(), 'ends_at': end.toUtc().toIso8601String(),
-      'active': active, 'updated_at': DateTime.now().toUtc().toIso8601String(),
+      'active': active, 'price_cents': priceCents, 'points_reward': pointsReward,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
     if (id == null) {
       await _db.from('company_offers').insert({...payload, 'company_id': companyId});

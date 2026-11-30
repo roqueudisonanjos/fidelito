@@ -415,10 +415,17 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
               );
             },
           ),
-          IconButton(
-            tooltip: 'Suporte ApoloApps',
-            icon: const Icon(Icons.support_agent_rounded),
-            onPressed: () => SupportService.openWhatsApp(context),
+          PopupMenuButton<String>(
+            tooltip: 'Mais opções',
+            onSelected: (value) {
+              if (value == 'payments') context.push('/customer/payments');
+              if (value == 'support') SupportService.openWhatsApp(context);
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'payments', child: ListTile(leading: Icon(Icons.receipt_long_outlined), title: Text('Meus pagamentos'), contentPadding: EdgeInsets.zero)),
+              PopupMenuItem(value: 'support', child: ListTile(leading: Icon(Icons.support_agent_rounded), title: Text('Suporte ApoloApps'), contentPadding: EdgeInsets.zero)),
+            ],
+            child: const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Icon(Icons.more_vert)),
           ),
           IconButton(
             tooltip: 'Atualizar',
@@ -543,7 +550,7 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
             children: [
               ListTile(
                 leading: const Icon(Icons.qr_code_scanner),
-                title: const Text('Escanear QR Code'),
+                title: const Text('Escanear QR Code de pagamento ou fidelidade'),
                 onTap: () => Navigator.pop(sheetContext, 'scan'),
               ),
               ListTile(
@@ -560,7 +567,10 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
     if (option == 'scan') {
       final result = await context.push<bool>('/customer/scan');
       if (!mounted) return;
-      if (result == true) await loadData();
+      if (result == true) {
+        setState(() { _unreadNotificationsFuture = _notificationService.getUnreadCount(); });
+        await loadData();
+      }
     } else if (option == 'manual') {
       await _enterManualQrCode();
     }
@@ -930,6 +940,14 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
           spacing: 6,
           maxLines: 3,
         ),
+
+      if (((offer['price_cents'] as num?)?.toInt() ?? 0) > 0)
+        FloatBlock.text(
+          'R\$ ${(((offer['price_cents'] as num).toInt()) / 100).toStringAsFixed(2).replaceAll('.', ',')} • ${offer['points_reward'] ?? 0} pontos',
+          bodyStyle.copyWith(fontSize: 13, color: Colors.green.shade700, fontWeight: FontWeight.w700),
+          maxLines: 1,
+        ),
+        
       FloatBlock.text(
         validText,
         bodyStyle.copyWith(

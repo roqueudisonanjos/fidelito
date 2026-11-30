@@ -33,6 +33,8 @@ import '../../pages/company/company_reports_page.dart';
 import '../../pages/profile/edit_profile_page.dart';
 import '../../pages/admin/admin_home_page.dart';
 import '../../pages/auth/reset_password_page.dart';
+import '../../pages/payments/payment_history_page.dart';
+import '../../pages/customer/payment_qr_checkout_page.dart';
 
 import '../../pages/company/company_customers_page.dart';
 import '../../pages/company/company_pending_page.dart';
@@ -68,7 +70,7 @@ final appRouter = GoRouter(
         return null;
       }
 
-      if (location.startsWith('/empresa/') || location.startsWith('/oferta/')) {
+      if (location.startsWith('/empresa/') || location.startsWith('/oferta/') || location.startsWith('/customer/pay/')) {
         return '/login?next=${Uri.encodeComponent(state.uri.toString())}';
       }
       return '/login';
@@ -146,6 +148,8 @@ final appRouter = GoRouter(
           location == '/customer/scan-benefit' ||
           location == '/customer/history' ||
           location == '/customer/transactions' ||
+          location == '/customer/payments' ||
+          location.startsWith('/customer/pay/') ||
           location.startsWith('/customer/loyalty-history/') ||
           location == '/customer/notifications' ||
           location == '/profile/edit') {
@@ -199,6 +203,8 @@ final appRouter = GoRouter(
           location == '/company/validate-benefit' ||
           location == '/company/scan-benefit' ||
           location == '/company/dashboard' ||
+          location == '/company/payments' ||
+          location == '/customer/notifications' ||
           location == '/company/rewards' ||
           location == '/company/reports' ||
           location == '/profile/editCompany' ||
@@ -288,6 +294,8 @@ final appRouter = GoRouter(
       ),
     ),
 
+    GoRoute(path: '/customer/pay/:token', builder: (context, state) => CustomerPaymentQrCheckoutPage(token: state.pathParameters['token']!)),
+
     GoRoute(
       path: '/customer/scan',
       builder: (context, state) {
@@ -335,6 +343,7 @@ final appRouter = GoRouter(
         return const GenerateQrPage();
       },
     ),
+
     GoRoute(
       path: '/company/qr-point-requests',
       builder: (context, state) => const StaticQrRequestsPage(),
@@ -429,6 +438,9 @@ final appRouter = GoRouter(
         );
       },
     ),
+
+    GoRoute(path: '/customer/payments', builder: (context, state) => const PaymentHistoryPage()),
+    GoRoute(path: '/company/payments', builder: (context, state) => const PaymentHistoryPage(company: true)),
 
     GoRoute(
       path: '/company/dashboard',

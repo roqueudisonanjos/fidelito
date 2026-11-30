@@ -111,4 +111,12 @@ class CompanyStoryService {
         .eq('id', id)
         .eq('company_id', companyId);
   }
+
+  Future<void> deleteStory(String id, String companyId) async {
+    await _db
+        .from('company_stories')
+        .delete()
+        .eq('id', id)
+        .eq('company_id', companyId);
+  }
 }

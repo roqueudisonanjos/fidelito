@@ -28,6 +28,16 @@ class _QrScannerPageState extends State<QrScannerPage> {
     });
 
     try {
+      const paymentPrefix = 'plim-pay:';
+      if (code.startsWith(paymentPrefix)) {
+        final token = code.substring(paymentPrefix.length).trim();
+        if (token.isEmpty) throw Exception('QR Code de pagamento inválido.');
+        await context.push('/customer/pay/$token');
+        if (!mounted) return;
+        context.pop(true);
+        return;
+      }
+
       final result = await _qrService.redeemQrCode(code);
 
       if (!mounted) return;
@@ -145,7 +155,7 @@ class _QrScannerPageState extends State<QrScannerPage> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Text(
-                    'Aponte a câmera para o QR Code',
+                    'Escaneie o QR Code de pagamento ou fidelidade',
                     style: TextStyle(color: Colors.white),
                   ),
                 ),

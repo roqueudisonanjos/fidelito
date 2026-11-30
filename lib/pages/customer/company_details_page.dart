@@ -501,12 +501,14 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
     );
   }
 
+
   void _showOfferDetails(Map<String, dynamic> offer) {
     _publicationViewService.recordView(type: 'offer', id: offer['id'].toString());
     final image = _imageOf(offer);
     final title = offer['title']?.toString() ?? 'Oferta';
     final description = offer['description']?.toString().trim() ?? '';
     final endDate = _endDate(offer);
+    final priceCents = (offer['price_cents'] as num?)?.toInt() ?? 0;
     _showDetailSheet(
       image: image,
       title: title,
@@ -520,6 +522,8 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
               : 'Válida até ${_formatDateOnly(endDate)}',
           color: endDate == null ? Colors.grey : Colors.orange,
         ),
+        if (priceCents > 0)
+          _infoLine(Icons.qr_code_2, 'Preço: R\$ ${(priceCents / 100).toStringAsFixed(2).replaceAll('.', ',')} • ${offer['points_reward'] ?? 0} pontos no atendimento', color: Colors.green),
       ],
       actions: (sheetContext) => [
         FilledButton.icon(

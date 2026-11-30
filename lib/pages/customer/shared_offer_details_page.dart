@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../services/company_offer_service.dart';
 import '../../services/share_service.dart';
 import '../../services/publication_view_service.dart';
+import 'package:intl/intl.dart';
 import '../../widgets/media_gallery_viewer.dart';
 
 class SharedOfferDetailsPage extends StatefulWidget {
@@ -56,6 +57,9 @@ class _SharedOfferDetailsPageState extends State<SharedOfferDetailsPage> {
   }
 
 
+
+  String _money(dynamic cents) => NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(((cents as num?)?.toDouble() ?? 0) / 100);
+
   String _formatDate(dynamic value) {
     final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
     if (date == null) return '—';
@@ -72,6 +76,7 @@ class _SharedOfferDetailsPageState extends State<SharedOfferDetailsPage> {
         ? List<String>.from(offerData['media_urls'] as List)
         : <String>[if ((offerData['image_url']?.toString() ?? '').trim().isNotEmpty) offerData['image_url'].toString()];
     final companyName = company['name']?.toString() ?? 'Empresa';
+    final priceCents = (offer?['price_cents'] as num?)?.toInt() ?? 0;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Detalhes da oferta'),
@@ -106,6 +111,14 @@ class _SharedOfferDetailsPageState extends State<SharedOfferDetailsPage> {
                     const SizedBox(height: 8),
                     if ((offer?['description']?.toString() ?? '').trim().isNotEmpty)
                       Text(offer!['description'].toString(), style: Theme.of(context).textTheme.bodyLarge),
+                    if (priceCents > 0) ...[
+                      const SizedBox(height: 12),
+                      Card(child: ListTile(
+                        leading: const Icon(Icons.qr_code_2, color: Colors.green, size: 30),
+                        title: Text(_money(priceCents), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
+                        subtitle: Text('${offer?['points_reward'] ?? 0} pontos concedidos no atendimento após o pagamento'),
+                      )),
+                    ],
                     const SizedBox(height: 12),
                     Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('Validade da oferta', style: Theme.of(context).textTheme.titleSmall),

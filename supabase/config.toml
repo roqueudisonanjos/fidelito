@@ -419,3 +419,22 @@ enabled = true
 
 [functions.account-management]
 verify_jwt = true
+
+[functions.stripe-connect-onboarding]
+verify_jwt = true
+
+[functions.stripe-connect-status]
+verify_jwt = true
+
+[functions.create-stripe-payment-qr]
+verify_jwt = true
+
+[functions.get-stripe-payment-qr]
+verify_jwt = true
+
+[functions.create-stripe-pix-payment]
+verify_jwt = true
+
+[functions.stripe-webhook]
+verify_jwt = false
+

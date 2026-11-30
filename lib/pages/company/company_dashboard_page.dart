@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/dashboard_service.dart';
+import '../../services/payment_service.dart';
 import '../../widgets/company/company_bottom_navigation.dart';
 
 class CompanyDashboardPage extends StatefulWidget {
@@ -14,6 +16,11 @@ class CompanyDashboardPage extends StatefulWidget {
 
 class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
   final DashboardService _service = DashboardService();
+  final PaymentService _paymentService = PaymentService();
+  Map<String, dynamic>? _stripeConnection;
+  bool _stripeLoading = true;
+  bool _stripeConnecting = false;
+  String? _stripeError;
 
   bool _loading = true;
 
@@ -26,6 +33,7 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
     super.initState();
 
     _loadDashboard();
+    _loadStripeConnection();
   }
 
   Future<void> _loadDashboard() async {
@@ -54,6 +62,72 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
     }
   }
 
+
+  Future<void> _loadStripeConnection() async {
+    try {
+      final status = await _paymentService.getStripeConnectionStatus();
+      if (!mounted) return;
+      setState(() { _stripeConnection = status; _stripeLoading = false; _stripeError = null; });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _stripeLoading = false; _stripeError = e.toString().replaceFirst('Exception: ', ''); });
+    }
+  }
+
+  Future<void> _connectStripe() async {
+    setState(() => _stripeConnecting = true);
+    try {
+      final link = await _paymentService.createStripeOnboardingLink();
+      final uri = Uri.parse(link);
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        throw Exception('Não foi possível abrir o cadastro da Stripe no navegador.');
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    } finally {
+      if (mounted) setState(() => _stripeConnecting = false);
+    }
+  }
+
+  Widget _buildStripeCard() {
+    final connected = _stripeConnection?['stripe_account_status'] == 'active' && _stripeConnection?['transfers_enabled'] == true;
+    final hasAccount = (_stripeConnection?['stripe_account_id']?.toString() ?? '').isNotEmpty;
+    final status = connected ? 'Conta conectada e apta a receber pagamentos' : (hasAccount ? 'Cadastro pendente de conclusão' : 'Ainda não conectada');
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.account_balance_wallet_outlined, size: 28),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('Recebimentos pelo Plim', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            if (connected) const Icon(Icons.check_circle, color: Colors.green),
+          ]),
+          const SizedBox(height: 8),
+          Text(_stripeLoading ? 'Verificando conexão...' : (_stripeError ?? status), style: const TextStyle(color: Colors.grey)),
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: _stripeLoading || _stripeConnecting ? null : _connectStripe,
+            icon: _stripeConnecting ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.open_in_new),
+            label: Text(_stripeConnecting ? 'Abrindo Stripe...' : (connected ? 'Atualizar cadastro Stripe' : (hasAccount ? 'Continuar cadastro Stripe' : 'Conectar conta Stripe'))),
+          )),
+          if (hasAccount && !connected) ...[
+            const SizedBox(height: 4),
+            TextButton(onPressed: _loadStripeConnection, child: const Text('Atualizar status')),
+          ],
+          const SizedBox(height: 4),
+          const Text('Os pagamentos feitos no atendimento serão divididos automaticamente: 97% para sua empresa e 3% para o Plim.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.centerRight, child: TextButton.icon(
+            onPressed: () => context.push('/company/payments'),
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: const Text('Ver pagamentos recebidos'),
+          )),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -76,7 +150,7 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
     }
 
     return RefreshIndicator(
-      onRefresh: _loadDashboard,
+      onRefresh: () async { await _loadDashboard(); await _loadStripeConnection(); },
 
       child: ListView(
         padding: const EdgeInsets.all(20),
@@ -87,6 +161,10 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
           const SizedBox(height: 24),
 
           _buildMainStats(),
+
+          const SizedBox(height: 20),
+
+          _buildStripeCard(),
 
           const SizedBox(height: 28),
 

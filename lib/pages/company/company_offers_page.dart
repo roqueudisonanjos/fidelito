@@ -102,6 +102,8 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
     final titleController = TextEditingController(text: offer?['title']?.toString() ?? '');
     final descriptionController = TextEditingController(text: offer?['description']?.toString() ?? '');
     final imageController = TextEditingController(text: offer?['image_url']?.toString() ?? '');
+    final priceController = TextEditingController(text: offer?['price_cents'] == null ? '' : ((offer!['price_cents'] as num).toDouble() / 100).toStringAsFixed(2).replaceAll('.', ','));
+    final pointsController = TextEditingController(text: (offer?['points_reward'] ?? 0).toString());
     final mediaUrls = List<String>.from(offer?['media_urls'] is List ? offer!['media_urls'] as List : (imageController.text.trim().isEmpty ? [] : [imageController.text.trim()]));
     bool uploadingMedia = false;
     DateTime start = _asDate(offer?['starts_at'], DateTime.now());
@@ -122,17 +124,46 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    const SizedBox(height: 8),
                     TextFormField(
                       controller: titleController,
                       decoration: const InputDecoration(labelText: 'Título *'),
                       validator: (value) => (value?.trim().isEmpty ?? true) ? 'Informe o título' : null,
                     ),
+                    const SizedBox(height: 8),
                     TextFormField(
                       controller: descriptionController,
                       decoration: const InputDecoration(labelText: 'Descrição'),
                       minLines: 2,
                       maxLines: 4,
                     ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: priceController,
+                      decoration: const InputDecoration(labelText: 'Preço de referência da oferta (opcional)', prefixText: 'R\$ '),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      validator: (value) {
+                        final raw = (value ?? '').trim();
+                        if (raw.isEmpty) return null;
+                        final normalized = raw.contains(',') ? raw.replaceAll('.', '').replaceAll(',', '.') : raw;
+                        final parsed = double.tryParse(normalized);
+                        if (parsed == null || parsed < 1) return 'Informe um valor de pelo menos R\$ 1,00.';
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: pointsController,
+                      decoration: const InputDecoration(labelText: 'Pontos que esta oferta concede'),
+                      keyboardType: TextInputType.number,
+                      validator: (value) {
+                        final parsed = int.tryParse((value ?? '0').trim());
+                        if (parsed == null || parsed < 0 || parsed > 100000) return 'Informe de 0 a 100.000 pontos.';
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 4),
+                    const Align(alignment: Alignment.centerLeft, child: Text('O preço e os pontos são informativos. O pagamento e a concessão de pontos acontecem no atendimento presencial, pelo QR Code Pix.', style: TextStyle(fontSize: 12, color: Colors.grey))),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: OutlinedButton.icon(
@@ -191,21 +222,6 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
                             ),
                         ]),
                       ),
-                    TextFormField(
-                      controller: imageController,
-                      decoration: const InputDecoration(labelText: 'URL da imagem (opcional)'),
-                      keyboardType: TextInputType.url,
-                      validator: (value) {
-                        final text = value?.trim() ?? '';
-                        if (text.isEmpty) return null;
-                        final uri = Uri.tryParse(text);
-                        if (uri == null || !uri.hasScheme || (uri.scheme != 'http' && uri.scheme != 'https')) {
-                          return 'Informe uma URL válida (http ou https).';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 12),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Início'),
@@ -274,6 +290,8 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
                     start: start,
                     end: end,
                     active: active,
+                    priceCents: priceController.text.trim().isEmpty ? null : ((double.parse(priceController.text.trim().contains(',') ? priceController.text.trim().replaceAll('.', '').replaceAll(',', '.') : priceController.text.trim()) * 100).round()),
+                    pointsReward: int.parse(pointsController.text.trim().isEmpty ? '0' : pointsController.text.trim()),
                   );
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
                   await _load();
@@ -295,6 +313,8 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
     titleController.dispose();
     descriptionController.dispose();
     imageController.dispose();
+    priceController.dispose();
+    pointsController.dispose();
   }
 
   Future<void> _delete(Map<String, dynamic> offer) async {
@@ -479,6 +499,57 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Não foi possível publicar: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteStory(Map<String, dynamic> story) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Excluir destaque?'),
+        content: const Text(
+          'Este destaque será removido permanentemente e não ficará mais visível para os clientes.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || _companyId == null) return;
+
+    try {
+      await _storyService.deleteStory(
+        story['id'].toString(),
+        _companyId!,
+      );
+
+      await _load();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Destaque excluído com sucesso.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Não foi possível excluir o destaque: ${e.toString()}',
+            ),
+          ),
         );
       }
     }
@@ -683,6 +754,29 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
                             ]),
                           ],
                         ),
+                        if (((offer['price_cents'] as num?)?.toInt() ?? 0) > 0) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.payments_outlined,
+                                size: 17,
+                                color: Colors.green.shade700,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'R\$ ${(((offer['price_cents'] as num).toInt()) / 100).toStringAsFixed(2).replaceAll('.', ',')} • ${offer['points_reward'] ?? 0} pontos',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Colors.green.shade700,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         if ((offer['description']?.toString() ?? '').trim().isNotEmpty) ...[
                           const SizedBox(height: 10),
                           Text(offer['description'].toString()),
@@ -797,11 +891,35 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
                                   );
                                 } else if (value == 'edit') {
                                   await _createStory(story);
+                                } else if (value == 'delete') {
+                                  await _deleteStory(story);
                                 }
                               },
                               itemBuilder: (_) => const [
-                                PopupMenuItem(value: 'preview', child: Text('Visualizar como cliente')),
-                                PopupMenuItem(value: 'edit', child: Text('Editar destaque')),
+                                PopupMenuItem(
+                                  value: 'preview',
+                                  child: Text('Visualizar como cliente'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'edit',
+                                  child: Text('Editar destaque'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.delete_outline,
+                                        color: Colors.red,
+                                      ),
+                                      SizedBox(width: 8),
+                                      Text(
+                                        'Excluir destaque',
+                                        style: TextStyle(color: Colors.red),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ],
                             ),
                           ],

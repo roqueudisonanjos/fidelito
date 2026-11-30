@@ -8,9 +8,9 @@ import '../../services/company_dashboard_service.dart';
 import '../../services/company_rating_service.dart';
 import '../../services/promotion_service.dart';
 import '../../services/support_service.dart';
+import '../../services/notification_service.dart';
 import '../../services/image_upload_service.dart';
 import '../../services/share_service.dart';
-import '../../widgets/company_rating_display.dart';
 import '../../widgets/help_tutorial_dialog.dart';
 import '../../widgets/company/company_bottom_navigation.dart';
 import '../../widgets/media_gallery_viewer.dart';
@@ -33,6 +33,8 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
   final PromotionService _promotionService = PromotionService();
   final CompanyRatingService _ratingService = CompanyRatingService();
   final SupabaseClient _supabase = Supabase.instance.client;
+  final NotificationService _notificationService = NotificationService();
+  late Future<int> _unreadNotificationsFuture;
 
   // ============================================================
   // DASHBOARD
@@ -67,6 +69,7 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
   @override
   void initState() {
     super.initState();
+    _unreadNotificationsFuture = _notificationService.getUnreadCount();
     _loadData();
   }
 
@@ -198,6 +201,7 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
 
       final count = rows.length;
       final previous = _pendingStaticQrRequests;
+      if (mounted) setState(() { _unreadNotificationsFuture = _notificationService.getUnreadCount(); });
 
       if (count != previous) {
         setState(() => _pendingStaticQrRequests = count);
@@ -215,6 +219,12 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
   void dispose() {
     _pendingQrRefreshTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _openNotifications() async {
+    await context.push('/customer/notifications');
+    if (!mounted) return;
+    setState(() { _unreadNotificationsFuture = _notificationService.getUnreadCount(); });
   }
 
   // ============================================================
@@ -981,6 +991,18 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
             icon: const Icon(Icons.share_rounded),
           ),
 
+          FutureBuilder<int>(
+            future: _unreadNotificationsFuture,
+            builder: (context, snapshot) {
+              final count = snapshot.data ?? 0;
+              return IconButton(
+                tooltip: 'Notificações',
+                icon: Badge(isLabelVisible: count > 0, label: Text(count > 99 ? '99+' : '$count'), child: const Icon(Icons.notifications_none_rounded)),
+                onPressed: _openNotifications,
+              );
+            },
+          ),
+
           IconButton(
             tooltip: 'Suporte ApoloApps',
             onPressed: () => SupportService.openWhatsApp(context),
@@ -1099,8 +1121,8 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
               width: double.infinity,
               child: _ActionCard(
                 icon: Icons.qr_code_2_rounded,
-                title: 'Gerar QR Code',
-                subtitle: 'Registrar pontos do cliente',
+                title: 'Gerar QR Code de pagamento',
+                subtitle: 'Receber Pix e conceder pontos automaticamente',
                 onTap: () {
                   context.push('/company/generate-qr');
                 },
