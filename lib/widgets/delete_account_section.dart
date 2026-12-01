@@ -29,7 +29,7 @@ class _DeleteAccountSectionState extends State<DeleteAccountSection> {
             children: [
               Text(
                 widget.isCompany
-                    ? 'A exclusão só poderá ser feita depois que a empresa estiver desativada. A exclusão é permanente e remove o acesso do responsável.'
+                    ? 'Sua empresa será encerrada e a conta do responsável será excluída. O acesso será encerrado e os clientes vinculados serão avisados. Esta ação não poderá ser desfeita.'
                     : 'Sua conta será excluída. Seus pontos, participações em programas e histórico de recompensas serão removidos. Esta ação não poderá ser desfeita.',
               ),
               const SizedBox(height: 16),
@@ -93,19 +93,6 @@ class _DeleteAccountSectionState extends State<DeleteAccountSection> {
         throw Exception(
           'Não foi possível identificar sua conta. Entre novamente e tente outra vez.',
         );
-      }
-
-      if (widget.isCompany) {
-        final company = await supabase
-            .from('companies')
-            .select('active')
-            .eq('owner_id', user.id)
-            .maybeSingle();
-        if (company != null && company['active'] == true) {
-          throw Exception(
-            'Antes de excluir a conta, desative sua empresa na área administrativa. Depois, volte aqui para concluir a exclusão.',
-          );
-        }
       }
 
       // Reautentica o titular antes de permitir uma operação irreversível.
@@ -183,7 +170,7 @@ class _DeleteAccountSectionState extends State<DeleteAccountSection> {
             const SizedBox(height: 8),
             Text(
               widget.isCompany
-                  ? 'Primeiro desative a empresa na área administrativa. Depois disso, você poderá excluir definitivamente a conta do responsável.'
+                  ? 'Você pode excluir sua conta mesmo que a empresa esteja ativa. A empresa será desativada durante o encerramento, e os clientes vinculados serão notificados.'
                   : 'Ao excluir sua conta, você perderá seus pontos e deixará de aparecer nas empresas das quais participa.',
             ),
             const SizedBox(height: 12),

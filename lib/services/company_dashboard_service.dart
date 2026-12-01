@@ -12,6 +12,8 @@ class CompanyDashboardData {
   final int totalQrCodes;
   final int activeQrCodes;
   final int usedQrCodes;
+  final int totalLoyaltyCustomers;
+  final int receivedLast7DaysCents;
 
   const CompanyDashboardData({
     required this.companyId,
@@ -23,6 +25,8 @@ class CompanyDashboardData {
     required this.totalQrCodes,
     required this.activeQrCodes,
     required this.usedQrCodes,
+    required this.totalLoyaltyCustomers,
+    required this.receivedLast7DaysCents,
   });
 }
 
@@ -54,6 +58,23 @@ class CompanyDashboardService {
     }
 
     final companyId = company['id'].toString();
+
+    final sevenDaysAgo = DateTime.now().subtract(const Duration(days: 7)).toUtc();
+    final quickResults = await Future.wait([
+      _supabase.from('loyalty_accounts').select('customer_id').eq('company_id', companyId).isFilter('left_at', null),
+      _supabase.from('payments').select('amount_cents,company_amount_cents,refunded_amount_cents,status').eq('company_id', companyId).eq('provider', 'stripe').inFilter('status', ['paid', 'refunded']).gte('paid_at', sevenDaysAgo.toIso8601String()),
+    ]);
+    final loyaltyRows = quickResults[0] as List;
+    final paymentRows = quickResults[1] as List;
+    final totalLoyaltyCustomers = loyaltyRows.map((r) => r['customer_id']).where((id) => id != null).toSet().length;
+    var receivedLast7DaysCents = 0;
+    for (final payment in paymentRows) {
+      final total = (payment['amount_cents'] as num?)?.toInt() ?? 0;
+      final companyAmount = (payment['company_amount_cents'] as num?)?.toInt() ?? 0;
+      final refunded = (payment['refunded_amount_cents'] as num?)?.toInt() ?? 0;
+      final companyRefund = total > 0 ? (companyAmount * refunded / total).round() : 0;
+      receivedLast7DaysCents += (companyAmount - companyRefund).clamp(0, companyAmount).toInt();
+    }
 
     // ============================================================
     // 2. BUSCAR TRANSAÇÕES E QR CODES EM PARALELO
@@ -127,6 +148,8 @@ class CompanyDashboardService {
       activeQrCodes: activeQrCodes,
 
       usedQrCodes: usedQrCodes,
+      totalLoyaltyCustomers: totalLoyaltyCustomers,
+      receivedLast7DaysCents: receivedLast7DaysCents,
     );
   }
 }

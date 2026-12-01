@@ -77,7 +77,7 @@ As notificações são registradas em `user_notifications` e aparecem no sino de
 - Valor e pontos são lidos do banco, nunca aceitos do conteúdo do QR Code.
 - O backend confere a identidade autenticada, a empresa, o cadastro Connect e o Pix.
 - Pontos são creditados somente pelo webhook de pagamento confirmado e o processamento do evento é idempotente.
-- O split configurado mantém 97% para a empresa e 3% de application fee para o Plim, sujeito à elegibilidade e às taxas da Stripe.
+- O split configurado mantém 98% para a empresa e 2% de application fee para o Plim, sujeito à elegibilidade e às taxas da Stripe.
 
 ## Validação necessária antes de produção
 

@@ -22,8 +22,8 @@ Deno.serve(async (req) => {
     if (companyError || !company) return json({ error: 'Empresa não encontrada para este usuário.' }, 404);
     if (!company.active) return json({ error: 'A empresa está inativa.' }, 403);
 
-    const secret = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
-    if (!secret.startsWith('sk_test_') && !secret.startsWith('rk_live')) {
+    const secret = (Deno.env.get('STRIPE_SECRET_KEY') ?? '').trim();
+    if (!/^(sk|rk)_(test|live)_/.test(secret)) {
       return json({ error: 'Configure STRIPE_SECRET_KEY no Supabase Secrets usando uma chave secreta da Stripe.' }, 503);
     }
 

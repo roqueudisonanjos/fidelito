@@ -27,6 +27,21 @@ class HelpTutorialDialog {
               'Na aba Histórico da tela Validar recompensa, consulte as recompensas utilizadas e filtre os registros por nome ou WhatsApp do cliente, nome da recompensa e período de utilização. Use Limpar filtros para voltar a ver todos os registros e Atualizar para buscar os dados mais recentes.',
             ),
             _HelpStep(
+              Icons.account_balance_rounded,
+              'Configure sua conta bancária',
+              'Na opção de recebimentos, conecte sua conta Stripe e conclua todas as etapas solicitadas. Informe seus dados pessoais ou empresariais e os dados da conta bancária de titularidade compatível. A Stripe poderá solicitar documentos para validar sua identidade e liberar os recebimentos.',
+            ),
+            _HelpStep(
+              Icons.payments_outlined,
+              'Por que preciso configurar a conta?',
+              'A conexão com a Stripe é necessária para que o Plim processe os pagamentos dos clientes e repasse automaticamente à sua empresa a parte correspondente das vendas. Enquanto a conta não estiver habilitada para receber transferências, os pagamentos não poderão ser concluídos.',
+            ),
+            _HelpStep(
+              Icons.percent_rounded,
+              'Entenda a comissão do Plim',
+              'Em cada pagamento aprovado, o Plim retém uma comissão de 2% sobre o valor da venda. Os 98% restantes são destinados à conta conectada da empresa. Exemplo: em uma venda de R\$ 100,00, R\$ 2,00 correspondem à comissão do Plim e R\$ 98,00 são repassados à empresa. A comissão é calculada e descontada automaticamente no pagamento.',
+            ),
+            _HelpStep(
               Icons.insights_rounded,
               'Acompanhe resultados',
               'Consulte o dashboard e os relatórios para acompanhar clientes, pontos e recompensas.',
@@ -57,6 +72,21 @@ class HelpTutorialDialog {
               Icons.card_giftcard_rounded,
               'Resgate recompensas',
               'Use seus pontos para resgatar descontos e brindes. Suas recompensas resgatadas ficam disponíveis em Minhas recompensas.',
+            ),
+            _HelpStep(
+              Icons.qr_code_2_rounded,
+              'Faça um pagamento pelo Plim',
+              'Quando a empresa apresentar uma cobrança em QR Code, escaneie o código pelo aplicativo e confira o nome da empresa e o valor antes de continuar. Escolha uma das formas de pagamento disponíveis: Pix ou cartão, quando habilitado.',
+            ),
+            _HelpStep(
+              Icons.account_balance_wallet_rounded,
+              'Pague com Pix ou cartão',
+              'No Pix, use o QR Code ou o código copia e cola exibido na tela e conclua o pagamento no aplicativo do seu banco dentro do prazo indicado. Se escolher cartão e essa opção estiver disponível, siga as instruções para confirmar. Aguarde a confirmação no Plim e evite realizar outro pagamento enquanto o primeiro estiver sendo processado.',
+            ),
+            _HelpStep(
+              Icons.receipt_long_rounded,
+              'Consulte seus pagamentos',
+              'Depois da confirmação, o pagamento ficará disponível na área de pagamentos do aplicativo. Lá você pode consultar os detalhes e o status da transação. Se tiver algum problema, confira primeiro se o pagamento foi aprovado antes de tentar novamente.',
             ),
             _HelpStep(
               Icons.person_outline_rounded,

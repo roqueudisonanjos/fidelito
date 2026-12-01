@@ -27,25 +27,6 @@ class DashboardService {
     return company['id'].toString();
   }
 
-  Future<int> awardPoints({
-    required String customerId,
-    required int points,
-    String? description,
-  }) async {
-    final result = await _supabase.rpc(
-      'award_customer_points',
-      params: {
-        'p_customer_id': customerId,
-        'p_points': points,
-        'p_description': description,
-      },
-    );
-    if (result is Map && result['new_balance'] != null) {
-      return (result['new_balance'] as num).toInt();
-    }
-    throw Exception('Não foi possível adicionar os pontos.');
-  }
-
   // ============================================================
   // CLIENTES DA EMPRESA
   // ============================================================
@@ -55,6 +36,24 @@ class DashboardService {
       'company_remove_customer_from_loyalty',
       params: {'p_customer_id': customerId},
     );
+  }
+
+  Future<Map<String, dynamic>> awardCustomerPoints({
+    required String customerId,
+    required int points,
+    String? description,
+  }) async {
+    final result = await _supabase.rpc(
+      'award_customer_points',
+      params: {
+        'p_customer_id': customerId,
+        'p_points': points,
+        'p_description': description?.trim().isEmpty == true
+            ? null
+            : description?.trim(),
+      },
+    );
+    return Map<String, dynamic>.from(result as Map);
   }
 
   Future<List<Map<String, dynamic>>> getCompanyCustomers() async {
@@ -351,7 +350,7 @@ class DashboardService {
   // DASHBOARD
   // ============================================================
 
-  Future<Map<String, dynamic>> getDashboard() async {
+  Future<Map<String, dynamic>> getDashboard({DateTime? from, DateTime? to}) async {
     final companyId = await _getCompanyId();
 
     // ----------------------------------------------------------
@@ -365,29 +364,67 @@ class DashboardService {
         .single();
 
     // ----------------------------------------------------------
-    // CLIENTES
+    // CLIENTES E PAGAMENTOS NO PERÍODO SELECIONADO
     // ----------------------------------------------------------
 
-    final accounts = await _supabase
+    final accountsQuery = _supabase
         .from('loyalty_accounts')
-        .select('id, customer_id, points, left_at')
+        .select('id, customer_id, points, left_at, joined_at')
         .eq('company_id', companyId)
         .isFilter('left_at', null);
-
+    final accounts = await accountsQuery;
     final customers = accounts
         .map((item) => item['customer_id'])
         .where((id) => id != null)
         .toSet()
         .length;
 
+    var joinedQuery = _supabase
+        .from('loyalty_accounts')
+        .select('customer_id, joined_at')
+        .eq('company_id', companyId);
+    if (from != null) joinedQuery = joinedQuery.gte('joined_at', from.toUtc().toIso8601String());
+    if (to != null) joinedQuery = joinedQuery.lt('joined_at', DateTime(to.year, to.month, to.day).add(const Duration(days: 1)).toUtc().toIso8601String());
+    final joinedRows = await joinedQuery;
+    final newCustomers = joinedRows.map((r) => r['customer_id']).where((id) => id != null).toSet().length;
+
+    var paymentsQuery = _supabase
+        .from('payments')
+        .select('amount_cents, company_amount_cents, status, paid_at, refunded_amount_cents')
+        .eq('company_id', companyId)
+        .eq('provider', 'stripe')
+        .inFilter('status', ['paid', 'refunded']);
+    if (from != null) paymentsQuery = paymentsQuery.gte('paid_at', from.toUtc().toIso8601String());
+    if (to != null) paymentsQuery = paymentsQuery.lt('paid_at', DateTime(to.year, to.month, to.day).add(const Duration(days: 1)).toUtc().toIso8601String());
+    final paymentRows = await paymentsQuery;
+    var receivedCents = 0;
+    var paymentCount = 0;
+    var refundedCents = 0;
+    for (final payment in paymentRows) {
+      final companyAmount = _toInt(payment['company_amount_cents']);
+      final totalAmount = _toInt(payment['amount_cents']);
+      final refunded = _toInt(payment['refunded_amount_cents']);
+      final companyRefund = totalAmount > 0 ? (companyAmount * refunded / totalAmount).round() : 0;
+      receivedCents += (companyAmount - companyRefund).clamp(0, companyAmount).toInt();
+      refundedCents += refunded;
+      paymentCount++;
+    }
+
+    // ----------------------------------------------------------
+    // CLIENTES (dados agregados)
+    // ----------------------------------------------------------
+
     // ----------------------------------------------------------
     // TRANSAÇÕES
     // ----------------------------------------------------------
 
-    final transactions = await _supabase
+    var transactionsQuery = _supabase
         .from('loyalty_transactions')
-        .select('id, type, points, promotion_id')
+        .select('id, type, points, promotion_id, created_at')
         .eq('company_id', companyId);
+    if (from != null) transactionsQuery = transactionsQuery.gte('created_at', from.toUtc().toIso8601String());
+    if (to != null) transactionsQuery = transactionsQuery.lt('created_at', DateTime(to.year, to.month, to.day).add(const Duration(days: 1)).toUtc().toIso8601String());
+    final transactions = await transactionsQuery;
 
     int pointsEarned = 0;
 
@@ -403,13 +440,13 @@ class DashboardService {
     // BENEFÍCIOS RESGATADOS
     // ----------------------------------------------------------
 
-    final redemptions = await _supabase
+    var redemptionsQuery = _supabase
         .from('promotion_redemptions')
-        .select(
-          'id, promotion_id, '
-          'status, points_spent',
-        )
+        .select('id, promotion_id, status, points_spent, created_at')
         .eq('company_id', companyId);
+    if (from != null) redemptionsQuery = redemptionsQuery.gte('created_at', from.toUtc().toIso8601String());
+    if (to != null) redemptionsQuery = redemptionsQuery.lt('created_at', DateTime(to.year, to.month, to.day).add(const Duration(days: 1)).toUtc().toIso8601String());
+    final redemptions = await redemptionsQuery;
 
     int availableBenefits = 0;
     int usedBenefits = 0;
@@ -480,6 +517,11 @@ class DashboardService {
       'company': company,
 
       'customers': customers,
+      'new_customers': newCustomers,
+      'received_cents': receivedCents,
+      'payments_count': paymentCount,
+      'refunded_cents': refundedCents,
+      'average_ticket_cents': paymentCount == 0 ? 0 : (receivedCents / paymentCount).round(),
 
       'points_earned': pointsEarned,
 

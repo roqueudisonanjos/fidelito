@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../widgets/company/company_bottom_navigation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../services/company_service.dart';
+import '../../services/payment_service.dart';
 import '../../core/config/business_categories.dart';
 import '../../services/image_upload_service.dart';
 import '../../widgets/change_password_section.dart';
@@ -179,8 +181,6 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
       _error = null;
     });
 
-    var emailSent = false;
-
     try {
       if (_editing) {
         await _companyService.updateCompany(
@@ -263,22 +263,7 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
         );
       }
 
-      // O cadastro já foi salvo; agora tentamos enviar a notificação.
-
-      try {
-        final result = await Supabase.instance.client.functions.invoke(
-          'notify-company-registration',
-        );
-
-        emailSent = result.status >= 200 && result.status < 300;
-
-        debugPrint('Status da notificação: ${result.status}');
-        debugPrint('Resposta da notificação: ${result.data}');
-      } catch (error, stackTrace) {
-        debugPrint('ERRO AO ENVIAR E-MAIL: $error');
-        debugPrint('STACK TRACE: $stackTrace');
-        emailSent = false;
-      }
+      // A empresa já é criada ativa; não há etapa de aprovação manual.
 
       if (!mounted) return;
 
@@ -289,30 +274,40 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
         barrierDismissible: false,
         builder: (dialogContext) {
           return AlertDialog(
-            title: const Text('Cadastro recebido'),
-            content: Text(
-              emailSent
-                  ? 'Recebemos os dados da sua empresa! '
-                        'Nossa equipe entrará em contato pelo WhatsApp informado. '
-                        'Aguarde nosso contato. '
-                        'Seu acesso será liberado após a aprovação.'
-                  : 'Os dados da sua empresa foram salvos, mas não conseguimos '
-                        'enviar a notificação para nossa equipe. '
-                        'Seu cadastro continua pendente. '
-                        'Entre novamente para tentar reenviar a solicitação.',
+            title: const Text('Sua empresa já está ativa!'),
+            content: const Text(
+              'O cadastro foi concluído e sua empresa já pode utilizar o Plim. '
+              'Para começar a receber os pagamentos, configure agora sua conta bancária pela Stripe. '
+              'Você também poderá fazer isso depois pela Home ou pela seção Gestão.',
             ),
             actions: [
-              FilledButton(
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  if (mounted) context.go('/company');
+                },
+                child: const Text('Configurar depois'),
+              ),
+              FilledButton.icon(
                 onPressed: () async {
                   Navigator.of(dialogContext).pop();
-
-                  await Supabase.instance.client.auth.signOut();
-
-                  if (mounted) {
-                    context.go('/login');
+                  try {
+                    final link = await PaymentService().createStripeOnboardingLink();
+                    final uri = Uri.parse(link);
+                    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+                      throw Exception('Não foi possível abrir a configuração da Stripe.');
+                    }
+                  } catch (error) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+                      );
+                    }
                   }
+                  if (mounted) context.go('/company');
                 },
-                child: const Text('Voltar ao login'),
+                icon: const Icon(Icons.account_balance_outlined),
+                label: const Text('Configurar conta bancária'),
               ),
             ],
           );

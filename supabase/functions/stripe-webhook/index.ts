@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
 
     const supported = new Set([
       'payment_intent.succeeded', 'payment_intent.payment_failed', 'payment_intent.canceled',
-      'charge.refunded', 'charge.dispute.created', 'charge.dispute.closed',
+      'charge.refunded', 'refund.updated', 'charge.dispute.created', 'charge.dispute.closed',
     ]);
     if (!supported.has(event.type)) return new Response('ignored', { status: 200 });
 
@@ -63,6 +63,28 @@ Deno.serve(async (req) => {
       p_payload: event,
     });
     if (error) throw error;
+
+    // Mantém o status e o valor efetivamente devolvido sincronizados com a Stripe.
+    // O RPC acima também estorna os pontos quando o reembolso é integral.
+    if (event.type === 'charge.refunded') {
+      const amountRefunded = Number(object.amount_refunded ?? 0);
+      const chargeAmount = Number(object.amount ?? 0);
+      const fullRefund = object.refunded === true || (chargeAmount > 0 && amountRefunded >= chargeAmount);
+      await admin.from('payments').update({
+        refund_status: fullRefund ? 'succeeded' : 'pending',
+        refunded_amount_cents: amountRefunded,
+        ...(fullRefund ? { status: 'refunded', refunded_at: new Date().toISOString() } : {}),
+        updated_at: new Date().toISOString(),
+      }).eq('provider_order_id', String(paymentIntentId));
+    } else if (event.type === 'refund.updated') {
+      const refundStatus = object.status === 'succeeded' ? 'succeeded'
+        : (object.status === 'failed' || object.status === 'canceled' ? 'failed' : 'pending');
+      await admin.from('payments').update({
+        refund_status: refundStatus,
+        ...(refundStatus === 'succeeded' ? { refunded_amount_cents: Number(object.amount ?? 0) } : {}),
+        updated_at: new Date().toISOString(),
+      }).eq('provider_order_id', String(paymentIntentId));
+    }
     return new Response('ok', { status: 200 });
   } catch (error) {
     return new Response(error instanceof Error ? error.message : 'Webhook processing error', { status: 500 });

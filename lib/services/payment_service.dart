@@ -29,10 +29,19 @@ class PaymentService {
     return Map<String, dynamic>.from(data['session'] as Map);
   }
 
-  Future<Map<String, dynamic>> createPixPaymentForQr(String token) async {
-    final result = await _db.functions.invoke('create-stripe-pix-payment', body: {'token': token});
+  Future<Map<String, dynamic>> createPaymentForQr(String token, {required String paymentMethod, required bool earnPoints}) async {
+    final result = await _db.functions.invoke('create-stripe-pix-payment', body: {'token': token, 'payment_method': paymentMethod, 'earn_points': earnPoints});
     final data = _functionData(result, 'Não foi possível iniciar o pagamento.');
     return Map<String, dynamic>.from(data['payment'] as Map);
+  }
+
+  Future<Map<String, dynamic>> getCustomerPaymentStatus(String paymentId) async {
+    final user = _db.auth.currentUser;
+    if (user == null) throw Exception('Faça login para consultar o pagamento.');
+    final row = await _db.from('payments')
+        .select('id,status,amount_cents,points_reward,loyalty_opt_in,paid_at,offer_title_snapshot,companies(name)')
+        .eq('id', paymentId).eq('customer_id', user.id).single();
+    return Map<String, dynamic>.from(row);
   }
 
   Future<String> createStripeOnboardingLink() async {
@@ -50,11 +59,37 @@ class PaymentService {
     return account == null ? null : Map<String, dynamic>.from(account as Map);
   }
 
-  Future<List<Map<String, dynamic>>> getMyPayments() async {
+  Future<Map<String, dynamic>> requestCustomerRefund({required String paymentId, required String reason}) async {
+    final result = await _db.functions.invoke('create-stripe-refund', body: {
+      'action': 'request', 'payment_id': paymentId, 'reason': reason,
+    });
+    return _functionData(result, 'Não foi possível solicitar o reembolso.');
+  }
+
+  Future<Map<String, dynamic>> refundCompanyPayment({required String paymentId, String? reason}) async {
+    final result = await _db.functions.invoke('create-stripe-refund', body: {
+      'action': 'approve_request', 'payment_id': paymentId, 'reason': reason ?? '',
+    });
+    return _functionData(result, 'Não foi possível reembolsar este pagamento.');
+  }
+
+  Future<void> rejectCustomerRefund({required String paymentId, required String reason}) async {
+    final result = await _db.rpc('reject_payment_refund_request', params: {
+      'p_payment_id': paymentId, 'p_reason': reason,
+    });
+    if (result is Map && result['success'] == false) {
+      throw Exception(result['error'] ?? 'Não foi possível recusar a solicitação.');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getMyPayments({DateTime? from, DateTime? to}) async {
     final user = _db.auth.currentUser;
     if (user == null) throw Exception('Faça login para consultar seus pagamentos.');
-    final rows = await _db.from('payments').select('id,status,amount_cents,points_reward,offer_title_snapshot,created_at,paid_at,company_id,companies(name),pix_qr_code,pix_qr_code_url,pix_expires_at')
-      .eq('customer_id', user.id).order('created_at', ascending: false).limit(100);
+    var query = _db.from('payments').select('id,provider,status,amount_cents,points_reward,offer_title_snapshot,created_at,paid_at,company_id,companies(name),pix_qr_code,pix_qr_code_url,pix_expires_at,refund_status,refund_request_status,refund_request_reason,refund_requested_at,refund_decision_reason')
+      .eq('customer_id', user.id);
+    if (from != null) query = query.gte('created_at', DateTime(from.year, from.month, from.day).toUtc().toIso8601String());
+    if (to != null) query = query.lt('created_at', DateTime(to.year, to.month, to.day).add(const Duration(days: 1)).toUtc().toIso8601String());
+    final rows = await query.order('created_at', ascending: false).limit(100);
     return List<Map<String, dynamic>>.from(rows);
   }
 
@@ -63,10 +98,10 @@ class PaymentService {
     if (user == null) throw Exception('Usuário não autenticado.');
     final company = await _db.from('companies').select('id').eq('owner_id', user.id).maybeSingle();
     if (company == null) throw Exception('Empresa não encontrada.');
-    var query = _db.from('payments').select('id,status,amount_cents,company_amount_cents,plim_commission_cents,points_reward,offer_title_snapshot,customer_name_snapshot,created_at,paid_at')
+    var query = _db.from('payments').select('id,provider,status,amount_cents,company_amount_cents,plim_commission_cents,points_reward,offer_title_snapshot,customer_name_snapshot,created_at,paid_at,refund_status,refunded_amount_cents,refund_reason,stripe_refund_id,refund_request_status,refund_request_reason,refund_requested_at,refund_decision_reason')
       .eq('company_id', company['id']);
-    if (from != null) query = query.gte('created_at', from.toUtc().toIso8601String());
-    if (to != null) query = query.lte('created_at', DateTime(to.year,to.month,to.day,23,59,59).toUtc().toIso8601String());
+    if (from != null) query = query.gte('paid_at', from.toUtc().toIso8601String());
+    if (to != null) query = query.lt('paid_at', DateTime(to.year,to.month,to.day).add(const Duration(days: 1)).toUtc().toIso8601String());
     final rows = await query.order('created_at', ascending: false).limit(300);
     final list = List<Map<String, dynamic>>.from(rows);
     final filter = (customerName ?? '').trim().toLowerCase();

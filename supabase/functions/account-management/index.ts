@@ -86,7 +86,8 @@ Deno.serve(async (req: Request) => {
     if (action === 'delete_company_account') {
       if (String(profile.role) !== 'company_owner') return json({ error: 'Esta operação é exclusiva para contas de empresas.' }, 403);
 
-      // A função SQL exige que a empresa já esteja desativada.
+      // A função SQL encerra o programa, notifica os clientes e desativa a empresa,
+      // mesmo que ela ainda esteja ativa no momento da solicitação.
       const { data: result, error: prepareError } = await admin.rpc('prepare_company_account_deletion', {
         p_user_id: user.id,
       });

@@ -15,3 +15,8 @@ Leia `MIGRACAO_E_TESTES.md` antes de implantar. O SQL está em `supabase/migrati
 - Explorar usa a cidade/UF do perfil ou tenta obter a localização com permissão; também mostra promoções ativas.
 - Empresa pode adicionar pontos manualmente na tela Meus clientes.
 - Execute também `20261114000100_profile_location_and_manual_points.sql` no Supabase.
+
+## Atualização adicional (01/12/2026)
+
+- Pagamento com cartão desativado por enquanto na tela de pagamento do cliente. A condição central está em `AppConfig.cardPaymentsEnabled` (`false`); quando o fluxo nativo Android/iOS estiver pronto e validado, basta habilitar a flag.
+- A empresa pode adicionar pontos manualmente diretamente no detalhe de cada cliente, em **Meus clientes**. A operação utiliza a função segura `award_customer_points`, que atualiza o saldo e registra a transação no histórico. A função está definida na migração `20261114000100_profile_location_and_manual_points.sql`; execute-a no Supabase caso ainda não tenha sido aplicada.

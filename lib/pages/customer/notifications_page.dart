@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../services/notification_service.dart';
 
 class NotificationsPage extends StatefulWidget {
@@ -108,16 +109,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       ),
                     ),
                     isThreeLine: true,
-                    onTap: unread
-                        ? () async {
-                            await _service.markAsRead(item['id'].toString());
-                            if (mounted) {
-                              setState(
-                                () => _future = _service.getNotifications(),
-                              );
-                            }
-                          }
-                        : null,
+                    onTap: () async {
+                      if (unread) {
+                        await _service.markAsRead(item['id'].toString());
+                        if (!mounted) return;
+                        setState(() => _future = _service.getNotifications());
+                      }
+                      if (item['notification_type'] == 'refund_request') {
+                        if (!context.mounted) return;
+                        context.go('/company/payments');
+                      }
+                    },
                   ),
                 );
               },

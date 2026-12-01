@@ -1,6 +1,6 @@
 # Configuração dos pagamentos presenciais do Plim com Stripe Connect
 
-Esta versão usa Stripe Connect com Destination Charges e um único QR Code por cobrança. A empresa informa valor e pontos e gera um QR Code temporário; o cliente escaneia esse código pelo leitor dentro do Plim, confere os dados e inicia o pagamento. O backend associa a cobrança ao cliente autenticado, cria um PaymentIntent Pix na conta da plataforma, direciona 97% à conta conectada e retém 3% como application fee. As tarifas de processamento do pagamento são debitadas da plataforma, conforme as regras Stripe aplicáveis ao Destination Charge.
+Esta versão usa Stripe Connect com Destination Charges e um único QR Code por cobrança. A empresa informa valor e pontos e gera um QR Code temporário; o cliente escaneia esse código pelo leitor dentro do Plim, confere os dados e inicia o pagamento. O backend associa a cobrança ao cliente autenticado, cria um PaymentIntent Pix na conta da plataforma, direciona 98% à conta conectada e retém 2% como application fee. As tarifas de processamento do pagamento são debitadas da plataforma, conforme as regras Stripe aplicáveis ao Destination Charge.
 
 ## 1. Pré-requisitos na Stripe
 
@@ -80,7 +80,7 @@ supabase functions deploy stripe-webhook
 3. O backend cria uma sessão de cobrança com token aleatório e validade de dez minutos. O QR Code contém somente a referência segura da cobrança; o valor e os pontos são consultados no banco, não confiados ao conteúdo do QR.
 4. O cliente abre o Plim, escolhe **Escanear QR Code de pagamento ou fidelidade** e lê o código apresentado pela empresa.
 5. O Plim abre a página de confirmação com nome da empresa, valor e pontos. Ao continuar, o backend associa a sessão ao ID do cliente autenticado e impede que outro cliente reutilize o QR.
-6. O backend cria um PaymentIntent Pix com `application_fee_amount` de 3% e `transfer_data[destination]` da empresa. O cliente paga usando o QR Pix ou código copia e cola no aplicativo bancário.
+6. O backend cria um PaymentIntent Pix com `application_fee_amount` de 2% e `transfer_data[destination]` da empresa. O cliente paga usando o QR Pix ou código copia e cola no aplicativo bancário.
 7. O webhook `payment_intent.succeeded` confirma o pagamento e executa `process_stripe_payment_event`; essa função credita os pontos uma única vez e grava uma notificação para o cliente e outra para o responsável da empresa.
 
 O QR de cobrança expira em dez minutos. Depois que um cliente inicia o pagamento, a cobrança fica reservada para ele; o Pix gerado tem validade de 30 minutos, conforme a configuração enviada ao PaymentIntent. O QR de cobrança deve ser escaneado pelo leitor dentro do Plim (o payload `plim-pay:` ainda não está configurado como App Link para a câmera nativa do celular).
@@ -108,7 +108,7 @@ Antes de testar, confirme que o Supabase recebeu as migrações e que todas as s
 6. Conclua o pagamento usando o cenário de teste Pix disponibilizado pela Stripe para a conta.
 7. No Dashboard Stripe, confirme o PaymentIntent como `succeeded` e a entrega do evento `payment_intent.succeeded` ao webhook.
 8. No Plim, confirme o pagamento no histórico, os pontos no saldo e as notificações tanto do cliente quanto da empresa.
-9. Confira no Dashboard Stripe o Destination Charge, a transferência de 97% e a application fee de 3%. A taxa de processamento da Stripe pode reduzir o líquido do Plim.
+9. Confira no Dashboard Stripe o Destination Charge, a transferência de 98% e a application fee de 2%. A taxa de processamento da Stripe pode reduzir o líquido do Plim.
 10. Tente escanear novamente o mesmo QR Code: ele deve ser recusado como já utilizado.
 
 Se o Pix não estiver disponível no modo de teste ou na conta Stripe, o fluxo não poderá ser validado até a Stripe habilitar o método. As contas brasileiras aceitam Pix em BRL e pagamentos únicos, sujeito à elegibilidade da conta.

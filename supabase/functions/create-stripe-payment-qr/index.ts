@@ -9,7 +9,7 @@ Deno.serve(async (req) => {
   const body=await req.json(); const amount=Number(body.amount_cents),points=Number(body.points_reward); if(!Number.isSafeInteger(amount)||amount<100||amount>99999900) return json({error:'Informe um valor entre R$ 1,00 e R$ 999.999,00.'},400); if(!Number.isSafeInteger(points)||points<0||points>100000) return json({error:'Quantidade de pontos inválida.'},400);
   const {data:company}=await admin.from('companies').select('id,name,active').eq('owner_id',user.id).maybeSingle(); if(!company||!company.active) return json({error:'Empresa ativa não encontrada.'},403);
   const {data:account}=await admin.from('company_payment_accounts').select('stripe_account_id,transfers_enabled').eq('company_id',company.id).maybeSingle(); if(!account?.stripe_account_id) return json({error:'Conecte a conta Stripe da empresa antes de gerar cobranças.'},409);
-  const secret=Deno.env.get('STRIPE_SECRET_KEY')??''; if(!secret.startsWith('sk_test_')&&!secret.startsWith('rk_live')) return json({error:'Configure STRIPE_SECRET_KEY no Supabase Secrets.'},503);
+  const secret=(Deno.env.get('STRIPE_SECRET_KEY')??'').trim(); if(!/^(sk|rk)_(test|live)_/.test(secret)) return json({error:'Configure STRIPE_SECRET_KEY no Supabase Secrets.'},503);
   const connected=await stripeV2Get(`/v2/core/accounts/${account.stripe_account_id}?include[0]=configuration.recipient&include[1]=requirements`,secret);
   const transfersEnabled=connected.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status==='active';
   if(!transfersEnabled) return json({error:'A conta Stripe da empresa ainda não está habilitada para receber repasses.'},409);

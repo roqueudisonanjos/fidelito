@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/dashboard_service.dart';
+import '../../services/payment_service.dart';
+import '../../widgets/company/stripe_connection_card.dart';
 
 class CompanyCustomersPage extends StatefulWidget {
   const CompanyCustomersPage({super.key});
@@ -10,8 +12,12 @@ class CompanyCustomersPage extends StatefulWidget {
   State<CompanyCustomersPage> createState() => _CompanyCustomersPageState();
 }
 
-class _CompanyCustomersPageState extends State<CompanyCustomersPage> {
+class _CompanyCustomersPageState extends State<CompanyCustomersPage>
+    with WidgetsBindingObserver {
   final DashboardService _service = DashboardService();
+  final PaymentService _paymentService = PaymentService();
+  bool _stripeConnected = false;
+  bool _stripeStatusLoading = true;
 
   bool _loading = true;
 
@@ -24,8 +30,39 @@ class _CompanyCustomersPageState extends State<CompanyCustomersPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     _loadCustomers();
+    _loadStripeStatus();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadStripeStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _loadStripeStatus() async {
+    try {
+      final status = await _paymentService.getStripeConnectionStatus();
+      if (!mounted) return;
+      setState(() {
+        _stripeConnected = status?['stripe_account_status'] == 'active' &&
+            status?['transfers_enabled'] == true;
+        _stripeStatusLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _stripeConnected = false;
+        _stripeStatusLoading = false;
+      });
+    }
   }
 
   // ============================================================
@@ -55,6 +92,105 @@ class _CompanyCustomersPageState extends State<CompanyCustomersPage> {
 
         _error = e.toString().replaceFirst('Exception: ', '');
       });
+    }
+  }
+
+  Future<void> _awardPoints(Map<String, dynamic> customer) async {
+    if (_stripeStatusLoading || !_stripeConnected) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Conclua a configuração da conta bancária da Stripe para conceder pontos manualmente.')),
+      );
+      return;
+    }
+    final customerName = (customer['full_name'] ?? 'este cliente').toString();
+    final pointsController = TextEditingController();
+    final descriptionController = TextEditingController();
+    String? validationError;
+
+    final data = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Adicionar pontos para $customerName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: pointsController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Quantidade de pontos',
+                  hintText: 'Ex.: 50',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: descriptionController,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  labelText: 'Motivo (opcional)',
+                  hintText: 'Ex.: compra realizada na loja',
+                ),
+              ),
+              if (validationError != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    validationError!,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final points = int.tryParse(pointsController.text.trim());
+                if (points == null || points < 1 || points > 10000) {
+                  setDialogState(() => validationError = 'Informe uma quantidade entre 1 e 10.000 pontos.');
+                  return;
+                }
+                Navigator.pop(dialogContext, {
+                  'points': points,
+                  'description': descriptionController.text.trim(),
+                });
+              },
+              child: const Text('Adicionar pontos'),
+            ),
+          ],
+        ),
+      ),
+    );
+    pointsController.dispose();
+    descriptionController.dispose();
+    if (data == null || !mounted) return;
+
+    setState(() => _loading = true);
+    try {
+      final result = await _service.awardCustomerPoints(
+        customerId: customer['id'].toString(),
+        points: data['points'] as int,
+        description: data['description'] as String,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${data['points']} pontos adicionados para $customerName. Novo saldo: ${result['new_balance']}.',
+          ),
+        ),
+      );
+      await _loadCustomers();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+      );
     }
   }
 
@@ -149,6 +285,10 @@ class _CompanyCustomersPageState extends State<CompanyCustomersPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(20),
         children: [
+          const StripeConnectionCard(),
+
+          const SizedBox(height: 16),
+
           _buildHeader(),
 
           const SizedBox(height: 20),
@@ -392,14 +532,19 @@ class _CompanyCustomersPageState extends State<CompanyCustomersPage> {
             ],
           ),
 
-          const SizedBox(height: 16),
-
+          const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => _showAwardPointsDialog(customer),
+            child: FilledButton.icon(
+              onPressed: _loading || _stripeStatusLoading || !_stripeConnected
+                  ? null
+                  : () => _awardPoints(customer),
               icon: const Icon(Icons.add_circle_outline),
-              label: const Text('Adicionar pontos manualmente'),
+              label: Text(_stripeStatusLoading
+                  ? 'Verificando conta Stripe...'
+                  : _stripeConnected
+                      ? 'Adicionar pontos manualmente'
+                      : 'Configure a Stripe para adicionar pontos'),
             ),
           ),
 
@@ -459,108 +604,6 @@ class _CompanyCustomersPageState extends State<CompanyCustomersPage> {
   // ============================================================
   // CARD DE PONTOS
   // ============================================================
-
-  Future<void> _showAwardPointsDialog(Map<String, dynamic> customer) async {
-    final pointsController = TextEditingController();
-    final descriptionController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    final customerId =
-        customer['customer_id']?.toString() ?? customer['id']?.toString();
-    if (customerId == null || customerId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Não foi possível identificar este cliente.'),
-        ),
-      );
-      return;
-    }
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Adicionar pontos'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Cliente: ${customer['full_name'] ?? 'Cliente'}'),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: pointsController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Quantidade de pontos',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (value) {
-                  final points = int.tryParse(value ?? '');
-                  if (points == null || points <= 0 || points > 10000) {
-                    return 'Informe um valor entre 1 e 10.000.';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: descriptionController,
-                maxLength: 120,
-                decoration: const InputDecoration(
-                  labelText: 'Observação (opcional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(dialogContext, true);
-              }
-            },
-            child: const Text('Adicionar'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) {
-      pointsController.dispose();
-      descriptionController.dispose();
-      return;
-    }
-
-    try {
-      final newBalance = await _service.awardPoints(
-        customerId: customerId,
-        points: int.parse(pointsController.text),
-        description: descriptionController.text.trim().isEmpty
-            ? null
-            : descriptionController.text.trim(),
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Pontos adicionados. Novo saldo: $newBalance pontos.'),
-        ),
-      );
-      await _loadCustomers();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-      );
-    } finally {
-      pointsController.dispose();
-      descriptionController.dispose();
-    }
-  }
 
   Widget _buildPointsCard({
     required IconData icon,

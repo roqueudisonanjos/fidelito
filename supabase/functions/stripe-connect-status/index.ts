@@ -19,8 +19,8 @@ Deno.serve(async (req) => {
     if (!company) return json({ account: null });
     const { data: row } = await admin.from('company_payment_accounts').select('stripe_account_id').eq('company_id', company.id).maybeSingle();
     if (!row?.stripe_account_id) return json({ account: null });
-    const secret = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
-    if (!secret.startsWith('sk_test_') && !secret.startsWith('rk_live')) return json({ error: 'Configure STRIPE_SECRET_KEY no Supabase Secrets.' }, 503);
+    const secret = (Deno.env.get('STRIPE_SECRET_KEY') ?? '').trim();
+    if (!/^(sk|rk)_(test|live)_/.test(secret)) return json({ error: 'Configure STRIPE_SECRET_KEY no Supabase Secrets.' }, 503);
     const account = await stripeV2Get(`/v2/core/accounts/${row.stripe_account_id}?include[0]=configuration.recipient&include[1]=requirements`, secret);
     const transfersEnabled = account.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status === 'active';
     const detailsSubmitted = transfersEnabled;

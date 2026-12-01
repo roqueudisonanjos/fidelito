@@ -66,6 +66,7 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
           offers = await _service.getMyOffers(id);
         }(),
         () async {
+          await _storyService.cleanupExpiredStories(id);
           stories = await _storyService.getMyStories(id);
         }(),
         () async {
@@ -792,9 +793,13 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
 
   Widget _buildStoriesTab() {
     final now = DateTime.now();
+    final visibleStories = _stories.where((story) {
+      final expires = DateTime.tryParse(story['expires_at']?.toString() ?? '')?.toLocal();
+      return expires == null || expires.isAfter(now);
+    }).toList();
     return RefreshIndicator(
       onRefresh: _load,
-      child: _stories.isEmpty
+      child: visibleStories.isEmpty
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(24),
@@ -807,7 +812,7 @@ class _CompanyOffersPageState extends State<CompanyOffersPage> {
             )
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-              children: _stories.map((story) {
+              children: visibleStories.map((story) {
                 final expires = DateTime.tryParse(story['expires_at']?.toString() ?? '')?.toLocal();
                 final active = story['active'] == true && (expires == null || expires.isAfter(now));
                 final storyMedia = List<String>.from(story['media_urls'] is List ? story['media_urls'] as List : [story['media_url']]);

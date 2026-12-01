@@ -10,11 +10,13 @@ Deno.serve(async(req)=>{
   const userClient=createClient(supabaseUrl,Deno.env.get('SUPABASE_ANON_KEY')!,{global:{headers:{Authorization:req.headers.get('Authorization')??''}}});
   const {data:{user},error:authError}=await userClient.auth.getUser();if(authError||!user)return json({error:'Sessão inválida. Entre novamente.'},401);
   const {data:profile}=await admin.from('profiles').select('full_name,role').eq('id',user.id).maybeSingle();if(profile?.role!=='customer')return json({error:'Somente clientes podem pagar esta cobrança.'},403);
-  sessionToken=String((await req.json()).token??'').trim();if(!/^[0-9a-f-]{36}$/i.test(sessionToken))return json({error:'QR Code de pagamento inválido.'},400);
+  const requestBody=await req.json(); const paymentMethod=String(requestBody.payment_method??'pix'); const requestedEarnPoints=requestBody.earn_points===true; if(!['pix','card'].includes(paymentMethod))return json({error:'Forma de pagamento inválida.'},400); sessionToken=String(requestBody.token??'').trim();if(!/^[0-9a-f-]{36}$/i.test(sessionToken))return json({error:'QR Code de pagamento inválido.'},400);
   const {data:claim,error:claimError}=await admin.rpc('claim_payment_qr_session',{p_token:sessionToken,p_customer_id:user.id});
   if(claimError)throw claimError;if(!claim?.ok)return json({error:claim?.reason??'Cobrança indisponível ou já utilizada.'},409);
   claimed=true;
-  const session=claim.session as Record<string,unknown>;const companyId=String(session.company_id);const amount=Number(session.amount_cents);const points=Number(session.points_reward);
+  const session=claim.session as Record<string,unknown>;const companyId=String(session.company_id);const amount=Number(session.amount_cents);const configuredPoints=Number(session.points_reward);
+  const {data:membership,error:membershipError}=await admin.from('loyalty_accounts').select('id').eq('company_id',companyId).eq('customer_id',user.id).is('left_at',null).maybeSingle();if(membershipError)throw membershipError;
+  const loyaltyOptIn=!!membership||requestedEarnPoints;const points=loyaltyOptIn?configuredPoints:0;
   const [{data:company},{data:paymentAccount}]=await Promise.all([
    admin.from('companies').select('id,name,owner_id,active').eq('id',companyId).maybeSingle(),
    admin.from('company_payment_accounts').select('stripe_account_id,transfers_enabled').eq('company_id',companyId).maybeSingle(),
@@ -23,34 +25,34 @@ Deno.serve(async(req)=>{
   if(!paymentAccount?.stripe_account_id)throw new Error('A empresa ainda não conectou sua conta Stripe.');
   const {data:customerAuth,error:customerAuthError}=await admin.auth.admin.getUserById(user.id);
   if(customerAuthError||!customerAuth?.user?.email||!profile?.full_name)throw new Error('Seu cadastro precisa ter nome e e-mail válidos.');
-  const secret=Deno.env.get('STRIPE_SECRET_KEY')??'';if(!secret.startsWith('sk_test_')&&!secret.startsWith('rk_live'))throw new Error('Configure STRIPE_SECRET_KEY no Supabase Secrets.');
+  const secret=(Deno.env.get('STRIPE_SECRET_KEY')??'').trim();if(!/^(sk|rk)_(test|live)_/.test(secret))throw new Error('Configure STRIPE_SECRET_KEY no Supabase Secrets.');
   const connected=await stripeV2Get(`/v2/core/accounts/${paymentAccount.stripe_account_id}?include[0]=configuration.recipient&include[1]=requirements`,secret);
   const transfersEnabled=connected.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status==='active';
   if(!transfersEnabled)throw new Error('A conta Stripe da empresa ainda não está habilitada para receber repasses.');
-  const commission=Math.round(amount*0.03);if(commission<=0||commission>=amount)throw new Error('O valor não permite aplicar a comissão de 3% do Plim.');
+  const commission=Math.round(amount*0.02);if(commission<=0||commission>=amount)throw new Error('O valor não permite aplicar a comissão de 2% do Plim.');
   const {data:localPayment,error:insertError}=await admin.from('payments').insert({
-   customer_id:user.id,company_id:companyId,offer_id:null,provider:'stripe',source_type:'in_store_loyalty',status:'creating',payment_method:'pix',
-   amount_cents:amount,company_amount_cents:amount-commission,plim_commission_cents:commission,points_reward:points,
+   customer_id:user.id,company_id:companyId,offer_id:null,provider:'stripe',source_type:'in_store_loyalty',status:'creating',payment_method:paymentMethod,
+   amount_cents:amount,company_amount_cents:amount-commission,plim_commission_cents:commission,points_reward:points,loyalty_opt_in:loyaltyOptIn,
    offer_title_snapshot:'Pagamento no estabelecimento',customer_name_snapshot:profile.full_name,
-   metadata:{flow:'single_company_payment_qr',payment_qr_session_id:session.id,split_model:'destination_charge',commission_percent:3,company_name:company.name},
+   metadata:{flow:'single_company_payment_qr',payment_qr_session_id:session.id,split_model:'destination_charge',commission_percent:2,company_name:company.name,loyalty_opt_in:loyaltyOptIn},
   }).select('id').single();
   if(insertError||!localPayment)throw new Error(`Não foi possível registrar o pagamento: ${insertError?.message??'erro desconhecido'}`);
   localPaymentId=String(localPayment.id);
   const {error:sessionUpdateError}=await admin.from('payment_qr_sessions').update({payment_id:localPaymentId,updated_at:new Date().toISOString()}).eq('token',sessionToken).eq('customer_id',user.id);
   if(sessionUpdateError)throw new Error(`Não foi possível vincular a cobrança ao pagamento: ${sessionUpdateError.message}`);
 
-  const params=new URLSearchParams();params.set('amount',String(amount));params.set('currency','brl');params.set('payment_method_types[0]','pix');params.set('payment_method_data[type]','pix');
-  params.set('payment_method_data[billing_details][name]',String(profile.full_name));params.set('payment_method_data[billing_details][email]',customerAuth.user.email);
-  params.set('payment_method_options[pix][expires_after_seconds]','1800');params.set('confirm','true');params.set('application_fee_amount',String(commission));params.set('transfer_data[destination]',paymentAccount.stripe_account_id);
+  const params=new URLSearchParams();params.set('amount',String(amount));params.set('currency','brl');
+  params.set('payment_method_types[0]',paymentMethod==='pix'?'pix':'card');
+  if(paymentMethod==='pix'){params.set('payment_method_data[type]','pix');params.set('payment_method_data[billing_details][name]',String(profile.full_name));params.set('payment_method_data[billing_details][email]',customerAuth.user.email);params.set('payment_method_options[pix][expires_after_seconds]','1800');params.set('confirm','true');}params.set('application_fee_amount',String(commission));params.set('transfer_data[destination]',paymentAccount.stripe_account_id);
   params.set('description',`Plim - ${String(company.name).slice(0,140)} - pagamento e fidelidade`);params.set('receipt_email',customerAuth.user.email);
   params.set('metadata[plim_payment_id]',localPaymentId);params.set('metadata[plim_company_id]',companyId);params.set('metadata[plim_customer_id]',user.id);params.set('metadata[plim_points_reward]',String(points));params.set('metadata[plim_flow]','single_company_payment_qr');params.set('metadata[plim_qr_session_id]',String(session.id));
   const intent=await stripePost('/v1/payment_intents',secret,params,`plim-payment-qr-${String(session.id)}`);const qr=intent.next_action?.pix_display_qr_code??{};
-  if(!intent.id||!qr.data)throw new Error('A Stripe não retornou o QR Code Pix. Confirme se o Pix está habilitado para a conta Plim.');
+  if(!intent.id)throw new Error('A Stripe não retornou o identificador do pagamento.'); if(paymentMethod==='pix'&&!qr.data)throw new Error('A Stripe não retornou o QR Code Pix. Confirme se o Pix está habilitado para a conta Plim.');
   const expiresAt=qr.expires_at?new Date(Number(qr.expires_at)*1000).toISOString():null;
-  const {data:savedPayment,error:updateError}=await admin.from('payments').update({provider_order_id:intent.id,provider_charge_id:typeof intent.latest_charge==='string'?intent.latest_charge:null,status:'pending',pix_qr_code:qr.data,pix_qr_code_url:qr.image_url_png??qr.hosted_instructions_url??null,pix_expires_at:expiresAt,metadata:{flow:'single_company_payment_qr',payment_qr_session_id:session.id,split_model:'destination_charge',stripe_payment_intent_status:intent.status,stripe_connected_account:paymentAccount.stripe_account_id,commission_percent:3},updated_at:new Date().toISOString()}).eq('id',localPaymentId).select('id,status,pix_qr_code,pix_qr_code_url,pix_expires_at,amount_cents,points_reward,offer_title_snapshot').single();
-  if(updateError||!savedPayment)throw new Error(`Pix criado na Stripe, mas não foi possível salvar no Plim: ${updateError?.message??'erro desconhecido'}`);
+  const {data:savedPayment,error:updateError}=await admin.from('payments').update({provider_order_id:intent.id,provider_charge_id:typeof intent.latest_charge==='string'?intent.latest_charge:null,status:'pending',pix_qr_code:paymentMethod==='pix'?qr.data:null,pix_qr_code_url:paymentMethod==='pix'?(qr.image_url_png??qr.hosted_instructions_url??null):null,pix_expires_at:expiresAt,metadata:{flow:'single_company_payment_qr',payment_qr_session_id:session.id,split_model:'destination_charge',stripe_payment_intent_status:intent.status,stripe_connected_account:paymentAccount.stripe_account_id,commission_percent:2,loyalty_opt_in:loyaltyOptIn},updated_at:new Date().toISOString()}).eq('id',localPaymentId).select('id,status,pix_qr_code,pix_qr_code_url,pix_expires_at,amount_cents,points_reward,loyalty_opt_in,offer_title_snapshot').single();
+  if(updateError||!savedPayment)throw new Error(`Pagamento criado na Stripe, mas não foi possível salvar no Plim: ${updateError?.message??'erro desconhecido'}`);
   if(intent.status==='succeeded')await admin.rpc('process_stripe_payment_event',{p_event_id:`inline:${intent.id}:succeeded`,p_event_type:'payment_intent.succeeded',p_provider_order_id:intent.id,p_provider_charge_id:typeof intent.latest_charge==='string'?intent.latest_charge:null,p_payload:intent});
-  return json({payment:savedPayment});
+  return json({payment:{...savedPayment,payment_intent_client_secret:paymentMethod==='card'?intent.client_secret:null,payment_method:paymentMethod}});
  }catch(error){
   if(localPaymentId)await admin.from('payments').update({status:'failed',updated_at:new Date().toISOString()}).eq('id',localPaymentId).eq('status','creating');
   if(sessionToken&&claimed)await admin.rpc('finish_payment_qr_session',{p_token:sessionToken,p_status:'failed',p_payment_id:localPaymentId});

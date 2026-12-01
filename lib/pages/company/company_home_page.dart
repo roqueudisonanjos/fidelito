@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,6 +12,7 @@ import '../../services/image_upload_service.dart';
 import '../../services/share_service.dart';
 import '../../widgets/help_tutorial_dialog.dart';
 import '../../widgets/company/company_bottom_navigation.dart';
+import '../../widgets/company/stripe_connection_card.dart';
 import '../../widgets/media_gallery_viewer.dart';
 
 class CompanyHomePage extends StatefulWidget {
@@ -54,8 +54,6 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
   // ============================================================
 
   String? _companyId;
-  int _pendingStaticQrRequests = 0;
-  Timer? _pendingQrRefreshTimer;
   List<Map<String, dynamic>> _promotions = [];
 
   bool _loading = true;
@@ -91,9 +89,7 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
         throw Exception('Usuário não autenticado.');
       }
 
-      // A tela de fidelidade não precisa carregar dashboard, avaliações ou
-      // solicitações de QR. Antes ela executava todas essas consultas também,
-      // embora exibisse apenas as recompensas. Mantemos essa rota leve.
+      // A tela de fidelidade carrega somente os dados necessários às recompensas.
       if (widget.showOnlyPromotions) {
         final company = await _supabase
             .from('companies')
@@ -125,6 +121,8 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
             totalQrCodes: 0,
             activeQrCodes: 0,
             usedQrCodes: 0,
+            totalLoyaltyCustomers: 0,
+            receivedLast7DaysCents: 0,
           );
           _promotions = promotions
               .where((item) => ((item['points_required'] as num?)?.toInt() ?? 0) > 0)
@@ -141,7 +139,6 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
 
       double? ratingAverage;
       int ratingCount = 0;
-      int pendingStaticQrRequests = 0;
       // Consultas independentes são executadas em paralelo para reduzir o
       // tempo total de carregamento da Home. A lista de recompensas não é
       // necessária na Home: ela é carregada sob demanda na tela Fidelidade.
@@ -153,16 +150,6 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
             ratingCount = (rating?['rating_count'] as num?)?.toInt() ?? 0;
           } catch (_) {}
         }(),
-        () async {
-          try {
-            final pendingRows = await _supabase
-                .from('qr_point_requests')
-                .select('id')
-                .eq('company_id', companyId)
-                .eq('status', 'pending');
-            pendingStaticQrRequests = pendingRows.length;
-          } catch (_) {}
-        }(),
       ]);
 
       if (!mounted) return;
@@ -172,14 +159,9 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
         _companyId = companyId;
         _ratingAverage = ratingAverage;
         _ratingCount = ratingCount;
-        _pendingStaticQrRequests = pendingStaticQrRequests;
         _loading = false;
       });
 
-      _pendingQrRefreshTimer?.cancel();
-      _pendingQrRefreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-        _refreshPendingQrRequestCount(companyId);
-      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -189,35 +171,8 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
     }
   }
 
-  Future<void> _refreshPendingQrRequestCount(String companyId) async {
-    try {
-      final rows = await _supabase
-          .from('qr_point_requests')
-          .select('id')
-          .eq('company_id', companyId)
-          .eq('status', 'pending');
-
-      if (!mounted) return;
-
-      final count = rows.length;
-      final previous = _pendingStaticQrRequests;
-      if (mounted) setState(() { _unreadNotificationsFuture = _notificationService.getUnreadCount(); });
-
-      if (count != previous) {
-        setState(() => _pendingStaticQrRequests = count);
-
-        if (count > previous && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Nova solicitação de pontos por QR Code permanente.')),
-          );
-        }
-      }
-    } catch (_) {}
-  }
-
   @override
   void dispose() {
-    _pendingQrRefreshTimer?.cancel();
     super.dispose();
   }
 
@@ -1086,6 +1041,9 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const StripeConnectionCard(hideWhenConnected: true),
+            const SizedBox(height: 16),
+
             // ==================================================
             // CARD DA EMPRESA
             // ==================================================
@@ -1095,6 +1053,12 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
               ratingAverage: _ratingAverage,
               ratingCount: _ratingCount,
             ),
+
+            const SizedBox(height: 16),
+
+            _CompanyQuickMetrics(company: _companyData!),
+
+            const SizedBox(height: 18),
 
             const SizedBox(height: 28),
 
@@ -1129,63 +1093,24 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
               ),
             ),
 
-            const SizedBox(height: 12),
-
-            SizedBox(
-              width: double.infinity,
-              child: _ActionCard(
-                icon: Icons.notifications_active_outlined,
-                title: _pendingStaticQrRequests > 0
-                    ? 'Solicitações de pontos ($_pendingStaticQrRequests)'
-                    : 'Solicitações de pontos',
-                subtitle: 'Aprovar pontos solicitados por QR permanente',
-                onTap: () => context.push('/company/qr-point-requests'),
-              ),
-            ),
-
             const SizedBox(height: 26),
 
-            // ==================================================
-            // OPERAÇÕES MANUAIS
-            // ==================================================
-
             const _SectionTitle(
-              title: 'Operações manuais',
-              subtitle: 'Faça as operações sem precisar escanear',
+              title: 'Atendimento',
+              subtitle: 'Valide recompensas apresentadas pelos clientes',
             ),
 
             const SizedBox(height: 14),
 
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _ActionCard(
-                    icon: Icons.add_circle_outline_rounded,
-                    title: 'Adicionar pontos',
-                    subtitle: 'Escolher um cliente',
-                    onTap: () {
-                      context.push('/company/customers');
-                    },
-                  ),
-                ),
-
-                const SizedBox(width: 12),
-
-                Expanded(
-                  child: _ActionCard(
-                    icon: Icons.fact_check_outlined,
-                    title: 'Validar recompensa',
-                    subtitle: 'Informar o código',
-                    onTap: () {
-                      context.push('/company/validate-benefit');
-                    },
-                  ),
-                ),
-              ],
+            SizedBox(
+              width: double.infinity,
+              child: _ActionCard(
+                icon: Icons.fact_check_outlined,
+                title: 'Validar recompensa',
+                subtitle: 'Informe ou leia o código do benefício',
+                onTap: () => context.push('/company/validate-benefit'),
+              ),
             ),
-
-            const SizedBox(height: 26),
 
             const SizedBox(height: 20),
 
@@ -1695,6 +1620,37 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
 // ═══════════════════════════════════════════════════════════
 // WELCOME CARD
 // ═══════════════════════════════════════════════════════════
+
+class _CompanyQuickMetrics extends StatelessWidget {
+  const _CompanyQuickMetrics({required this.company});
+  final CompanyDashboardData company;
+
+  String _money(int cents) => 'R\$ ${(cents / 100).toStringAsFixed(2).replaceAll('.', ',')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    return Row(children: [
+      Expanded(child: _metricCard(context, Icons.people_alt_outlined, 'Clientes fidelizados', company.totalLoyaltyCustomers.toString(), color)),
+      const SizedBox(width: 12),
+      Expanded(child: _metricCard(context, Icons.payments_outlined, 'Recebido em 7 dias', _money(company.receivedLast7DaysCents), color)),
+    ]);
+  }
+
+  Widget _metricCard(BuildContext context, IconData icon, String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .55), borderRadius: BorderRadius.circular(18)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, color: color, size: 23),
+        const SizedBox(height: 12),
+        Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        Text(label, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      ]),
+    );
+  }
+}
 
 class _WelcomeCard extends StatelessWidget {
   final CompanyDashboardData company;

@@ -17,6 +17,33 @@ class _QrScannerPageState extends State<QrScannerPage> {
 
   String? _error;
 
+  Future<void> _enterPaymentCode() async {
+    final controller = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Inserir código de pagamento'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Código recebido',
+            hintText: 'plim-pay:...',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(controller.text.trim()), child: const Text('Continuar')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || code == null || code.isEmpty) return;
+    await _processQr(code);
+  }
+
+
   Future<void> _processQr(String code) async {
     if (_processing) {
       return;
@@ -148,6 +175,13 @@ class _QrScannerPageState extends State<QrScannerPage> {
                     ),
                   ),
 
+                OutlinedButton.icon(
+                  onPressed: _processing ? null : _enterPaymentCode,
+                  icon: const Icon(Icons.keyboard),
+                  label: const Text('Inserir código recebido por mensagem'),
+                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white)),
+                ),
+                const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(

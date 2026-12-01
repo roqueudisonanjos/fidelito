@@ -67,11 +67,63 @@ class CompanyStoryService {
     }).toList();
   }
 
+  /// Remove destaques vencidos da empresa e suas mídias do Storage.
+  /// Executado ao abrir a área de ofertas; o feed público já filtra expires_at.
+  Future<int> cleanupExpiredStories(String companyId) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final rows = await _db
+        .from('company_stories')
+        .select('id, media_url, media_urls')
+        .eq('company_id', companyId)
+        .lte('expires_at', now);
+    var removed = 0;
+    for (final raw in rows) {
+      final story = Map<String, dynamic>.from(raw);
+      final urls = <String>{};
+      final media = story['media_urls'];
+      if (media is List) {
+        for (final item in media) {
+          final url = item?.toString().trim() ?? '';
+          if (url.isNotEmpty) urls.add(url);
+        }
+      }
+      final cover = story['media_url']?.toString().trim() ?? '';
+      if (cover.isNotEmpty) urls.add(cover);
+      final paths = urls.map(_storagePathFromPublicUrl).whereType<String>().toList();
+
+      // Primeiro remove o registro. Assim, mesmo se a remoção física falhar,
+      // o destaque vencido nunca volta a aparecer na área da empresa.
+      await _db.from('company_stories').delete()
+          .eq('id', story['id'].toString()).eq('company_id', companyId);
+      if (paths.isNotEmpty) {
+        try {
+          await _db.storage.from('fidelito-images').remove(paths);
+        } catch (_) {
+          // A exclusão do registro prevalece; mídias órfãs podem ser limpas
+          // posteriormente sem reexibir o destaque expirado.
+        }
+      }
+      removed++;
+    }
+    return removed;
+  }
+
+  String? _storagePathFromPublicUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    final segments = uri.pathSegments;
+    final marker = segments.indexOf('fidelito-images');
+    if (marker < 0 || marker + 1 >= segments.length) return null;
+    return segments.skip(marker + 1).map(Uri.decodeComponent).join('/');
+  }
+
   Future<List<Map<String, dynamic>>> getMyStories(String companyId) async {
+    final now = DateTime.now().toUtc().toIso8601String();
     final rows = await _db
         .from('company_stories')
         .select()
         .eq('company_id', companyId)
+        .gt('expires_at', now)
         .order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(rows);
   }
@@ -113,10 +165,24 @@ class CompanyStoryService {
   }
 
   Future<void> deleteStory(String id, String companyId) async {
-    await _db
-        .from('company_stories')
-        .delete()
-        .eq('id', id)
-        .eq('company_id', companyId);
+    final row = await _db.from('company_stories')
+        .select('media_url, media_urls').eq('id', id)
+        .eq('company_id', companyId).maybeSingle();
+    if (row == null) return;
+    final urls = <String>{};
+    final media = row['media_urls'];
+    if (media is List) {
+      for (final item in media) {
+        final url = item?.toString().trim() ?? '';
+        if (url.isNotEmpty) urls.add(url);
+      }
+    }
+    final cover = row['media_url']?.toString().trim() ?? '';
+    if (cover.isNotEmpty) urls.add(cover);
+    await _db.from('company_stories').delete().eq('id', id).eq('company_id', companyId);
+    final paths = urls.map(_storagePathFromPublicUrl).whereType<String>().toList();
+    if (paths.isNotEmpty) {
+      await _db.storage.from('fidelito-images').remove(paths);
+    }
   }
 }

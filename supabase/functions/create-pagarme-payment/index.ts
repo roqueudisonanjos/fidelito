@@ -37,7 +37,7 @@ Deno.serve(async (req) => {
     const secret = Deno.env.get('PAGARME_SECRET_KEY');
     if (!secret || !secret.startsWith('sk_test_')) return json({ error: 'Configure PAGARME_SECRET_KEY com uma chave sk_test_ no Supabase Secrets.' }, 503);
     const amount = Number(offer.price_cents);
-    const commission = Math.round(amount * 0.03);
+    const commission = Math.round(amount * 0.02);
     const companyAmount = amount - commission;
     const splitEnabled = Deno.env.get('PAGARME_ENABLE_SPLIT') === 'true';
     if (splitEnabled) return json({ error: 'O simulador de Pix do Pagar.me não permite split. Mantenha PAGARME_ENABLE_SPLIT=false para testar Pix; o split será validado em um cenário de teste separado após o credenciamento PSP.' }, 409);

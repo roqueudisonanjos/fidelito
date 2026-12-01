@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:flutter/services.dart';
 import '../../services/payment_service.dart';
 
 class GenerateQrPage extends StatefulWidget {
@@ -72,6 +73,16 @@ class _GenerateQrPageState extends State<GenerateQrPage> {
             const SizedBox(height: 18),
             QrImageView(data: session['qr_data'].toString(), size: 250),
             const SizedBox(height: 10),
+            SelectableText(session['qr_data'].toString(), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: session['qr_data'].toString()));
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Código copiado. Você já pode enviá-lo por mensagem.')));
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('Copiar código para enviar'),
+            )),
             const Text('Peça ao cliente para abrir o Plim e escanear este QR Code.', textAlign: TextAlign.center),
             if (expires != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('QR Code válido até ${DateFormat('HH:mm').format(expires)} (10 minutos).', style: Theme.of(context).textTheme.bodySmall)),
           ]))),

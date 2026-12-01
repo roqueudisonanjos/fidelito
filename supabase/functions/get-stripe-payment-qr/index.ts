@@ -8,6 +8,7 @@ Deno.serve(async (req)=>{
   const {data:profile}=await admin.from('profiles').select('role').eq('id',user.id).maybeSingle();if(profile?.role!=='customer')return json({error:'Somente clientes podem pagar esta cobrança.'},403);
   const token=String((await req.json()).token??'').trim();if(!/^[0-9a-f-]{36}$/i.test(token))return json({error:'QR Code inválido.'},400);
   const {data:session}=await admin.from('payment_qr_sessions').select('token,amount_cents,points_reward,status,expires_at,company_id,companies(name,logo_url)').eq('token',token).maybeSingle();if(!session||session.status!=='pending'||new Date(session.expires_at).getTime()<=Date.now())return json({error:'Esta cobrança não está mais disponível. Peça à empresa para gerar outro QR Code.'},404);
-  const company=Array.isArray(session.companies)?session.companies[0]:session.companies;return json({session:{token:session.token,amount_cents:session.amount_cents,points_reward:session.points_reward,expires_at:session.expires_at,company_name:company?.name??'Empresa',company_logo_url:company?.logo_url??null}});
+  const {data:membership,error:membershipError}=await admin.from('loyalty_accounts').select('id').eq('company_id',session.company_id).eq('customer_id',user.id).is('left_at',null).maybeSingle();if(membershipError)throw membershipError;
+  const company=Array.isArray(session.companies)?session.companies[0]:session.companies;return json({session:{token:session.token,amount_cents:session.amount_cents,points_reward:session.points_reward,expires_at:session.expires_at,company_name:company?.name??'Empresa',company_logo_url:company?.logo_url??null,is_loyalty_member:!!membership}});
  }catch(e){return json({error:e instanceof Error?e.message:'Não foi possível consultar a cobrança.'},500);}
 });

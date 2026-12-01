@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/dashboard_service.dart';
-import '../../services/payment_service.dart';
 import '../../widgets/company/company_bottom_navigation.dart';
 
 class CompanyDashboardPage extends StatefulWidget {
@@ -16,24 +15,19 @@ class CompanyDashboardPage extends StatefulWidget {
 
 class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
   final DashboardService _service = DashboardService();
-  final PaymentService _paymentService = PaymentService();
-  Map<String, dynamic>? _stripeConnection;
-  bool _stripeLoading = true;
-  bool _stripeConnecting = false;
-  String? _stripeError;
-
   bool _loading = true;
 
   String? _error;
 
   Map<String, dynamic>? _data;
+  DateTime _from = DateTime.now().subtract(const Duration(days: 6));
+  DateTime _to = DateTime.now();
 
   @override
   void initState() {
     super.initState();
 
     _loadDashboard();
-    _loadStripeConnection();
   }
 
   Future<void> _loadDashboard() async {
@@ -43,7 +37,7 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
     });
 
     try {
-      final data = await _service.getDashboard();
+      final data = await _service.getDashboard(from: _from, to: _to);
 
       if (!mounted) return;
 
@@ -63,70 +57,27 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
   }
 
 
-  Future<void> _loadStripeConnection() async {
-    try {
-      final status = await _paymentService.getStripeConnectionStatus();
-      if (!mounted) return;
-      setState(() { _stripeConnection = status; _stripeLoading = false; _stripeError = null; });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() { _stripeLoading = false; _stripeError = e.toString().replaceFirst('Exception: ', ''); });
-    }
-  }
-
-  Future<void> _connectStripe() async {
-    setState(() => _stripeConnecting = true);
-    try {
-      final link = await _paymentService.createStripeOnboardingLink();
-      final uri = Uri.parse(link);
-      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        throw Exception('Não foi possível abrir o cadastro da Stripe no navegador.');
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
-    } finally {
-      if (mounted) setState(() => _stripeConnecting = false);
-    }
-  }
-
-  Widget _buildStripeCard() {
-    final connected = _stripeConnection?['stripe_account_status'] == 'active' && _stripeConnection?['transfers_enabled'] == true;
-    final hasAccount = (_stripeConnection?['stripe_account_id']?.toString() ?? '').isNotEmpty;
-    final status = connected ? 'Conta conectada e apta a receber pagamentos' : (hasAccount ? 'Cadastro pendente de conclusão' : 'Ainda não conectada');
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Icon(Icons.account_balance_wallet_outlined, size: 28),
-            const SizedBox(width: 10),
-            const Expanded(child: Text('Recebimentos pelo Plim', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-            if (connected) const Icon(Icons.check_circle, color: Colors.green),
-          ]),
-          const SizedBox(height: 8),
-          Text(_stripeLoading ? 'Verificando conexão...' : (_stripeError ?? status), style: const TextStyle(color: Colors.grey)),
-          const SizedBox(height: 12),
-          SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: _stripeLoading || _stripeConnecting ? null : _connectStripe,
-            icon: _stripeConnecting ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.open_in_new),
-            label: Text(_stripeConnecting ? 'Abrindo Stripe...' : (connected ? 'Atualizar cadastro Stripe' : (hasAccount ? 'Continuar cadastro Stripe' : 'Conectar conta Stripe'))),
-          )),
-          if (hasAccount && !connected) ...[
-            const SizedBox(height: 4),
-            TextButton(onPressed: _loadStripeConnection, child: const Text('Atualizar status')),
-          ],
-          const SizedBox(height: 4),
-          const Text('Os pagamentos feitos no atendimento serão divididos automaticamente: 97% para sua empresa e 3% para o Plim.', style: TextStyle(fontSize: 12, color: Colors.grey)),
-          const SizedBox(height: 8),
-          Align(alignment: Alignment.centerRight, child: TextButton.icon(
-            onPressed: () => context.push('/company/payments'),
-            icon: const Icon(Icons.receipt_long_outlined),
-            label: const Text('Ver pagamentos recebidos'),
-          )),
-        ]),
-      ),
+  Future<void> _pickPeriodDate(bool start) async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: start ? _from : _to,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
     );
+    if (selected == null) return;
+    setState(() {
+      if (start) {
+        _from = selected;
+        if (_from.isAfter(_to)) _to = _from;
+      } else {
+        _to = selected;
+        if (_to.isBefore(_from)) _from = _to;
+      }
+    });
+    await _loadDashboard();
   }
+
+  String _money(dynamic cents) => NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(((cents as num?)?.toDouble() ?? 0) / 100);
 
   @override
   Widget build(BuildContext context) {
@@ -150,7 +101,7 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
     }
 
     return RefreshIndicator(
-      onRefresh: () async { await _loadDashboard(); await _loadStripeConnection(); },
+      onRefresh: _loadDashboard,
 
       child: ListView(
         padding: const EdgeInsets.all(20),
@@ -158,15 +109,15 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
         children: [
           _buildHeader(),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
+
+          _buildPeriodFilter(),
+
+          const SizedBox(height: 18),
 
           _buildMainStats(),
 
           const SizedBox(height: 20),
-
-          _buildStripeCard(),
-
-          const SizedBox(height: 28),
 
           _buildCustomersButton(),
 
@@ -182,6 +133,19 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
         ],
       ),
     );
+  }
+
+  Widget _buildPeriodFilter() {
+    final fmt = DateFormat('dd/MM/yyyy');
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Período dos indicadores', style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: OutlinedButton.icon(onPressed: () => _pickPeriodDate(true), icon: const Icon(Icons.calendar_today_outlined, size: 17), label: Text(fmt.format(_from)))),
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('até')),
+        Expanded(child: OutlinedButton.icon(onPressed: () => _pickPeriodDate(false), icon: const Icon(Icons.event_outlined, size: 17), label: Text(fmt.format(_to)))),
+      ]),
+    ]);
   }
 
   Widget _buildCustomersButton() {
@@ -252,6 +216,11 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
     final transactions = _data?['transactions'] ?? 0;
 
     final redemptions = _data?['redemptions'] ?? 0;
+    final received = _data?['received_cents'] ?? 0;
+    final payments = _data?['payments_count'] ?? 0;
+    final newCustomers = _data?['new_customers'] ?? 0;
+    final refunded = _data?['refunded_cents'] ?? 0;
+    final averageTicket = _data?['average_ticket_cents'] ?? 0;
 
     return GridView.count(
       crossAxisCount: 2,
@@ -290,6 +259,31 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
           title: 'Resgates',
           value: redemptions.toString(),
         ),
+        _buildStatCard(
+          icon: Icons.payments_outlined,
+          title: 'Recebido pelo Plim',
+          value: _money(received),
+        ),
+        _buildStatCard(
+          icon: Icons.person_add_alt_1_outlined,
+          title: 'Novos clientes no período',
+          value: newCustomers.toString(),
+        ),
+        _buildStatCard(
+          icon: Icons.receipt_long_outlined,
+          title: 'Pagamentos confirmados',
+          value: payments.toString(),
+        ),
+        _buildStatCard(
+          icon: Icons.undo_rounded,
+          title: 'Devolvido aos clientes',
+          value: _money(refunded),
+        ),
+        _buildStatCard(
+          icon: Icons.monetization_on_outlined,
+          title: 'Ticket médio recebido',
+          value: _money(averageTicket),
+        ),
       ],
     );
   }
@@ -315,7 +309,9 @@ class _CompanyDashboardPageState extends State<CompanyDashboardPage> {
 
             Text(
               value,
-              style: const TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
             ),
 
             const SizedBox(height: 3),

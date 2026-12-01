@@ -185,7 +185,7 @@ class LoyaltyProgramService {
     final response = await _supabase
         .from('promotions')
         .select(
-          'id, company_id, title, description, type, points_required, discount_percentage, gift_description, image_url, starts_at, ends_at, active',
+          'id, company_id, title, description, type, points_required, discount_percentage, gift_description, image_url, media_urls, starts_at, ends_at, active',
         )
         .eq('company_id', companyId)
         .eq('active', true)

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter_stripe/flutter_stripe.dart';
 
 import 'app.dart';
 import 'core/config/app_config.dart';
+
+import 'package:flutter/foundation.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +25,13 @@ Future<void> main() async {
     );
 
     return;
+  }
+
+  if (AppConfig.stripePublishableKey.isNotEmpty) {
+    Stripe.publishableKey = AppConfig.stripePublishableKey;
+    if (!kIsWeb) {
+      await Stripe.instance.applySettings();
+    }
   }
 
   await Supabase.initialize(
