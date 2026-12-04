@@ -6,9 +6,11 @@ Projeto Flutter com Supabase.
 
 ```bash
 flutter pub get
-flutter run -d chrome --web-hostname localhost --web-port 5000 \
+flutter run -d edge --web-hostname localhost --web-port 5000 \
   --dart-define=SUPABASE_URL=https://SEU-PROJETO.supabase.co \
   --dart-define=SUPABASE_PUBLISHABLE_KEY=SUA_CHAVE_PUBLICA
+  --dart-define=STRIPE_PUSBLISHABLE_KEY=KEY_STRIPE
+  --dart-define=SUPPORT_WHATSAPP=55DDDNÚMERO
 ```
 
 Use somente a chave pública `publishable` (ou a antiga `anon`) no aplicativo. Nunca use `service_role` ou chave `secret` no cliente.
@@ -36,3 +38,4 @@ O site Firebase Hosting está configurado para o ID `vanty` (`https://vanty.web.
 
 Para gerar uma versão release:
 flutter build web --release --dart-define=SUPPORT_WHATSAPP=55DDDNÚMERO --dart-define=SUPABASE_PUBLISHABLE_KEY=KEY_SUPABASE --dart-define=SUPABASE_URL=URLSUPABASE
+--dart-define=STRIPE_PUSBLISHABLE_KEY=KEY_STRIPE

@@ -24,6 +24,7 @@ class _CustomerPaymentQrCheckoutPageState extends State<CustomerPaymentQrCheckou
   String _method = 'pix';
   bool _earnPoints = true;
   bool _loyaltyChoiceMade = false;
+  bool _saveCardForNextTime = false;
   String? _error;
 
   @override
@@ -87,7 +88,7 @@ class _CustomerPaymentQrCheckoutPageState extends State<CustomerPaymentQrCheckou
     }
     setState(() { _creatingPayment = true; _error = null; });
     try {
-      final payment = await _service.createPaymentForQr(widget.token, paymentMethod: _method, earnPoints: _earnPoints);
+      final payment = await _service.createPaymentForQr(widget.token, paymentMethod: _method, earnPoints: _earnPoints, saveCard: _method == 'card' && _saveCardForNextTime);
       if (!mounted) return;
       setState(() { _payment = payment; _creatingPayment = false; });
 
@@ -100,15 +101,7 @@ class _CustomerPaymentQrCheckoutPageState extends State<CustomerPaymentQrCheckou
       } else {
         final secret = payment['payment_intent_client_secret']?.toString() ?? '';
         if (secret.isEmpty) throw Exception('A Stripe não retornou os dados para abrir o pagamento com cartão.');
-        await Stripe.instance.initPaymentSheet(
-          paymentSheetParameters: SetupPaymentSheetParameters(
-            paymentIntentClientSecret: secret,
-            merchantDisplayName: 'Plim',
-            style: ThemeMode.system,
-            returnURL: 'plim://stripe-redirect',
-          ),
-        );
-        await Stripe.instance.presentPaymentSheet();
+        await _presentCardPayment(payment);
       }
       if (!mounted) return;
       await _watchPaymentStatus();
@@ -127,20 +120,30 @@ class _CustomerPaymentQrCheckoutPageState extends State<CustomerPaymentQrCheckou
     }
   }
 
+  Future<void> _presentCardPayment(Map<String, dynamic> payment) async {
+    final secret = payment['payment_intent_client_secret']?.toString() ?? '';
+    if (secret.isEmpty) throw Exception('A Stripe não retornou os dados para abrir o pagamento com cartão.');
+    final customerId = payment['stripe_customer_id']?.toString();
+    final ephemeralKey = payment['stripe_ephemeral_key']?.toString();
+    await Stripe.instance.initPaymentSheet(
+      paymentSheetParameters: SetupPaymentSheetParameters(
+        paymentIntentClientSecret: secret,
+        customerId: customerId?.isNotEmpty == true ? customerId : null,
+        customerEphemeralKeySecret: ephemeralKey?.isNotEmpty == true ? ephemeralKey : null,
+        merchantDisplayName: 'Plim',
+        style: ThemeMode.system,
+        returnURL: 'plim://stripe-redirect',
+      ),
+    );
+    await Stripe.instance.presentPaymentSheet();
+  }
+
   Future<void> _retryCardPayment() async {
-    final secret = _payment?['payment_intent_client_secret']?.toString() ?? '';
-    if (secret.isEmpty) return;
+    final payment = _payment;
+    if (payment == null || (payment['payment_intent_client_secret']?.toString() ?? '').isEmpty) return;
     setState(() => _error = null);
     try {
-      await Stripe.instance.initPaymentSheet(
-        paymentSheetParameters: SetupPaymentSheetParameters(
-          paymentIntentClientSecret: secret,
-          merchantDisplayName: 'Plim',
-          style: ThemeMode.system,
-          returnURL: 'plim://stripe-redirect',
-        ),
-      );
-      await Stripe.instance.presentPaymentSheet();
+      await _presentCardPayment(payment);
       if (mounted) await _watchPaymentStatus();
     } on StripeException catch (e) {
       if (!mounted) return;
@@ -268,6 +271,15 @@ class _CustomerPaymentQrCheckoutPageState extends State<CustomerPaymentQrCheckou
                           : (selection) => setState(() => _method = selection.first),
                     ),
                   ),
+                  if (_method == 'card')
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: _saveCardForNextTime,
+                      onChanged: _creatingPayment ? null : (value) => setState(() => _saveCardForNextTime = value ?? false),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text('Salvar cartão para próximos pagamentos'),
+                      subtitle: const Text('Ao marcar, você autoriza a Stripe a guardar o cartão para reutilização. O Plim não armazena o número completo nem o código de segurança.'),
+                    ),
                   const Padding(padding: EdgeInsets.only(top: 8), child: Text('A cobrança ficará vinculada à sua conta Plim. Os pontos, quando aplicáveis, serão liberados somente após a confirmação do pagamento.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey))),
                   if (_error != null) Padding(padding: const EdgeInsets.only(top:12),child:Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error),textAlign:TextAlign.center)),
                   const SizedBox(height:20),

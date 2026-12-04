@@ -8,8 +8,7 @@ class AppConfig {
   // Número internacional sem +, espaços ou pontuação. Ex.: 5511999999999.
   static const stripePublishableKey = String.fromEnvironment('STRIPE_PUBLISHABLE_KEY');
 
-  // Pagamento com cartão fica desativado enquanto o Plim operar somente pela web.
-  // Altere para true quando o fluxo nativo Android/iOS estiver disponível e validado.
+  // Pagamento com cartão temporariamente desativado. Para reativar, altere para true.
   static const bool cardPaymentsEnabled = false;
 
   static const supportWhatsappNumber = String.fromEnvironment(

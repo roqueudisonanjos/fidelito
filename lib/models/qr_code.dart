@@ -4,6 +4,7 @@ class QrCodeModel {
   final int points;
   final DateTime? expiresAt;
   final bool isStatic;
+  final bool reused;
 
   QrCodeModel({
     required this.id,
@@ -11,6 +12,7 @@ class QrCodeModel {
     required this.points,
     this.expiresAt,
     this.isStatic = false,
+    this.reused = false,
   });
 
   factory QrCodeModel.fromMap(Map<String, dynamic> map) {
@@ -20,6 +22,7 @@ class QrCodeModel {
       points: map['points'] as int,
       expiresAt: map['expires_at'] == null ? null : DateTime.parse(map['expires_at'] as String),
       isStatic: map['is_static'] == true,
+      reused: map['reused'] == true,
     );
   }
 }

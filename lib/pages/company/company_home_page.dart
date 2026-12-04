@@ -1093,6 +1093,20 @@ class _CompanyHomePageState extends State<CompanyHomePage> {
               ),
             ),
 
+            const SizedBox(height: 12),
+
+            SizedBox(
+              width: double.infinity,
+              child: _ActionCard(
+                icon: Icons.print_rounded,
+                title: 'QR Code permanente para imprimir',
+                subtitle: 'Imprima uma vez e deixe no balcão para os clientes escanearem',
+                onTap: () {
+                  context.push('/company/printable-static-qr');
+                },
+              ),
+            ),
+
             const SizedBox(height: 26),
 
             const _SectionTitle(

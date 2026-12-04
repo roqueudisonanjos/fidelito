@@ -9,7 +9,7 @@ class HelpTutorialDialog {
             _HelpStep(
               Icons.qr_code_2_rounded,
               'Receba clientes',
-              'Gere QR Codes para registrar pontos ou localize um cliente para adicionar pontos manualmente.',
+              'Gere QR Codes temporários ou imprima um QR Code permanente. No permanente, defina os pontos por compra; o cliente escaneia o mesmo código, informa o valor da compra e paga por Pix ou cartão. Os pontos são creditados após a confirmação do pagamento. Também é possível localizar um cliente para adicionar pontos manualmente.',
             ),
             _HelpStep(
               Icons.card_giftcard_rounded,
@@ -39,7 +39,7 @@ class HelpTutorialDialog {
             _HelpStep(
               Icons.percent_rounded,
               'Entenda a comissão do Plim',
-              'Em cada pagamento aprovado, o Plim retém uma comissão de 2% sobre o valor da venda. Os 98% restantes são destinados à conta conectada da empresa. Exemplo: em uma venda de R\$ 100,00, R\$ 2,00 correspondem à comissão do Plim e R\$ 98,00 são repassados à empresa. A comissão é calculada e descontada automaticamente no pagamento.',
+              'No Pix, a comissão do Plim é de 2%: em uma venda de R\$ 100,00, R\$ 2,00 ficam com o Plim e R\$ 98,00 são destinados à empresa. No cartão, a comissão é de 7% + R\$ 0,39 por transação: em uma venda de R\$ 100,00, a comissão total é de R\$ 7,39 e a empresa recebe R\$ 92,61. A taxa do cartão ajuda a cobrir os custos de processamento cobrados pela Stripe. O desconto é calculado e aplicado automaticamente.',
             ),
             _HelpStep(
               Icons.insights_rounded,
@@ -66,7 +66,7 @@ class HelpTutorialDialog {
             _HelpStep(
               Icons.qr_code_scanner_rounded,
               'Acumule pontos',
-              'Na loja, escaneie o QR Code apresentado pela empresa para receber pontos.',
+              'Na loja, escaneie o QR Code permanente, informe o valor da compra e escolha Pix ou cartão. Após a confirmação do pagamento, você recebe a quantidade de pontos indicada na impressão. O mesmo QR Code pode ser utilizado sem limite de vezes por qualquer cliente.',
             ),
             _HelpStep(
               Icons.card_giftcard_rounded,
@@ -81,7 +81,7 @@ class HelpTutorialDialog {
             _HelpStep(
               Icons.account_balance_wallet_rounded,
               'Pague com Pix ou cartão',
-              'No Pix, use o QR Code ou o código copia e cola exibido na tela e conclua o pagamento no aplicativo do seu banco dentro do prazo indicado. Se escolher cartão e essa opção estiver disponível, siga as instruções para confirmar. Aguarde a confirmação no Plim e evite realizar outro pagamento enquanto o primeiro estiver sendo processado.',
+              'No Pix, use o QR Code ou o código copia e cola exibido na tela e conclua o pagamento no aplicativo do seu banco dentro do prazo indicado. Se escolher cartão, siga as instruções da tela segura da Stripe para confirmar. No primeiro pagamento, você pode marcar Salvar cartão para próximos pagamentos; assim, a Stripe poderá disponibilizá-lo nas próximas compras sem que o Plim armazene o número completo ou o código de segurança. Aguarde a confirmação no Plim e evite realizar outro pagamento enquanto o primeiro estiver sendo processado.',
             ),
             _HelpStep(
               Icons.receipt_long_rounded,

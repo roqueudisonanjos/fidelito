@@ -55,6 +55,16 @@ class _QrScannerPageState extends State<QrScannerPage> {
     });
 
     try {
+      const staticPaymentPrefix = 'plim-static-pay:';
+      if (code.startsWith(staticPaymentPrefix)) {
+        final staticCode = code.substring(staticPaymentPrefix.length).trim();
+        if (staticCode.isEmpty) throw Exception('QR Code permanente inválido.');
+        await context.push('/customer/static-pay/$staticCode');
+        if (!mounted) return;
+        context.pop(true);
+        return;
+      }
+
       const paymentPrefix = 'plim-pay:';
       if (code.startsWith(paymentPrefix)) {
         final token = code.substring(paymentPrefix.length).trim();

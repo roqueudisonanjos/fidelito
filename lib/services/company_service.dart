@@ -17,7 +17,7 @@ class CompanyService {
     final company = await _supabase
         .from('companies')
         .select(
-          'id, owner_id, name, description, phone, address, city, state, category, logo_url, instagram_username, tiktok_username, active, suspended_at',
+          'id, owner_id, name, description, phone, address, city, state, latitude, longitude, category, logo_url, instagram_username, tiktok_username, active, suspended_at',
         )
         .eq('owner_id', user.id)
         .maybeSingle();
@@ -40,6 +40,8 @@ class CompanyService {
     String? logoUrl,
     String? instagramUsername,
     String? tiktokUsername,
+    double? latitude,
+    double? longitude,
   }) async {
     final user = _supabase.auth.currentUser;
 
@@ -52,6 +54,8 @@ class CompanyService {
       params: {
         'p_name': name.trim(),
         'p_category': category,
+        'p_latitude': latitude,
+        'p_longitude': longitude,
         'p_description': description,
         'p_phone': phone,
         'p_address': address,

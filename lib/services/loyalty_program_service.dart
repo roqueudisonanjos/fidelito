@@ -17,7 +17,7 @@ class LoyaltyProgramService {
     var query = _supabase
         .from('companies')
         .select(
-          'id, name, description, phone, address, city, state, logo_url, instagram_username, tiktok_username, active, category',
+          'id, name, description, phone, address, city, state, latitude, longitude, logo_url, instagram_username, tiktok_username, active, category',
         )
         .eq('active', true);
 
@@ -140,7 +140,7 @@ class LoyaltyProgramService {
     final response = await _supabase
         .from('companies')
         .select(
-          'id, name, description, phone, address, city, state, logo_url, instagram_username, tiktok_username, active, category',
+          'id, name, description, phone, address, city, state, latitude, longitude, logo_url, instagram_username, tiktok_username, active, category',
         )
         .eq('id', companyId)
         .eq('active', true)

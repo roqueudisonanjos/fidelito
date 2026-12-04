@@ -15,6 +15,7 @@ import '../../pages/customer/loyalty_program_page.dart';
 import '../../pages/company/company_home_page.dart';
 import '../../pages/company/company_setup_page.dart';
 import '../../pages/company/generate_qr_page.dart';
+import '../../pages/company/printable_static_qr_page.dart';
 import '../../pages/company/validate_benefit_page.dart';
 import '../../pages/customer/qr_scanner_page.dart';
 import '../../pages/customer/benefit_qr_page.dart';
@@ -34,6 +35,7 @@ import '../../pages/admin/admin_home_page.dart';
 import '../../pages/auth/reset_password_page.dart';
 import '../../pages/payments/payment_history_page.dart';
 import '../../pages/customer/payment_qr_checkout_page.dart';
+import '../../pages/customer/static_qr_payment_amount_page.dart';
 
 import '../../pages/company/company_customers_page.dart';
 import '../../pages/company/company_pending_page.dart';
@@ -149,6 +151,7 @@ final appRouter = GoRouter(
           location == '/customer/transactions' ||
           location == '/customer/payments' ||
           location.startsWith('/customer/pay/') ||
+          location.startsWith('/customer/static-pay/') ||
           location.startsWith('/customer/loyalty-history/') ||
           location == '/customer/notifications' ||
           location == '/profile/edit') {
@@ -198,6 +201,7 @@ final appRouter = GoRouter(
 
       if (location == '/company' ||
           location == '/company/generate-qr' ||
+          location == '/company/printable-static-qr' ||
           location == '/company/validate-benefit' ||
           location == '/company/scan-benefit' ||
           location == '/company/dashboard' ||
@@ -293,6 +297,7 @@ final appRouter = GoRouter(
     ),
 
     GoRoute(path: '/customer/pay/:token', builder: (context, state) => CustomerPaymentQrCheckoutPage(token: state.pathParameters['token']!)),
+    GoRoute(path: '/customer/static-pay/:code', builder: (context, state) => StaticQrPaymentAmountPage(code: state.pathParameters['code']!)),
 
     GoRoute(
       path: '/customer/scan',
@@ -340,6 +345,11 @@ final appRouter = GoRouter(
       builder: (context, state) {
         return const GenerateQrPage();
       },
+    ),
+
+    GoRoute(
+      path: '/company/printable-static-qr',
+      builder: (context, state) => const PrintableStaticQrPage(),
     ),
 
 

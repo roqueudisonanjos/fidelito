@@ -108,10 +108,10 @@ class _LoginPageState extends State<LoginPage> {
                   Container(
                     padding: const EdgeInsets.fromLTRB(24, 30, 24, 28),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppColors.primaryDark, AppColors.primary],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                      color: Colors.white,
+                      border: Border.all(
+                        color: AppColors.primary,
+                        width: 2,
                       ),
                       borderRadius: BorderRadius.circular(26),
                     ),
@@ -126,9 +126,10 @@ class _LoginPageState extends State<LoginPage> {
                         const SizedBox(height: 6),
                         Text(
                           'Descubra. Aproveite. Ganhe.',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: .88),
+                          style: const TextStyle(
+                            color: AppColors.primary,
                             fontSize: 14,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],

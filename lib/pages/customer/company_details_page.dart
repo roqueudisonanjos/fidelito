@@ -1031,6 +1031,19 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
     }
   }
 
+  Future<void> _openCompanyLocation() async {
+    final latitude = (_company['latitude'] as num?)?.toDouble();
+    final longitude = (_company['longitude'] as num?)?.toDouble();
+    if (latitude == null || longitude == null) return;
+    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$latitude,$longitude');
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível abrir o mapa.')),
+      );
+    }
+  }
+
   String _socialUsername(String key) =>
       (_company[key] ?? '').toString().trim().replaceFirst(RegExp(r'^@+'), '');
 
@@ -1245,6 +1258,16 @@ class _CompanyDetailsPageState extends State<CompanyDetailsPage> {
                         subtitle: Text(fullAddress.isNotEmpty ? fullAddress : 'Não informado'),
                         isThreeLine: address.isNotEmpty && _location.isNotEmpty,
                       ),
+                      if (_company['latitude'] != null && _company['longitude'] != null) ...[
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.map_outlined),
+                          title: const Text('Localização do estabelecimento'),
+                          subtitle: const Text('Ver no mapa'),
+                          trailing: const Icon(Icons.open_in_new, size: 18),
+                          onTap: _openCompanyLocation,
+                        ),
+                      ],
                     ],
                   ),
                 ),

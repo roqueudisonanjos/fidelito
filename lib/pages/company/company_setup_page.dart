@@ -4,6 +4,9 @@ import '../../widgets/company/company_bottom_navigation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import '../../services/company_service.dart';
 import '../../services/payment_service.dart';
 import '../../core/config/business_categories.dart';
@@ -33,6 +36,9 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
   final _stateController = TextEditingController();
   final _instagramController = TextEditingController();
   final _tiktokController = TextEditingController();
+  double? _latitude;
+  double? _longitude;
+  bool _gettingLocation = false;
 
   final CompanyService _companyService = CompanyService();
 
@@ -84,6 +90,8 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
         _tiktokController.text = company['tiktok_username']?.toString() ?? '';
         _businessCategory = company['category']?.toString() ?? _businessCategory;
         _logoUrl = company['logo_url']?.toString();
+        _latitude = (company['latitude'] as num?)?.toDouble();
+        _longitude = (company['longitude'] as num?)?.toDouble();
 
         setState(() {
           _editing = true;
@@ -169,6 +177,142 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
     }
   }
 
+  Future<void> _setCurrentLocation() async {
+    setState(() => _gettingLocation = true);
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        throw Exception('Ative a localização do dispositivo para abrir o mapa.');
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw Exception('Permissão de localização não concedida.');
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+      if (!mounted) return;
+
+      final initialPoint = LatLng(position.latitude, position.longitude);
+      final selectedPoint = await showDialog<LatLng>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          var chosenPoint = initialPoint;
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              final size = MediaQuery.sizeOf(context);
+              return AlertDialog(
+                title: const Text('Localização do estabelecimento'),
+                content: SizedBox(
+                  width: size.width > 720 ? 640 : size.width * .82,
+                  height: size.height * .58,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'O alfinete começa na localização atual do dispositivo. '
+                        'Toque no mapa para movê-lo até o endereço do estabelecimento.',
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: FlutterMap(
+                            options: MapOptions(
+                              initialCenter: initialPoint,
+                              initialZoom: 16,
+                              onTap: (tapPosition, point) {
+                                setDialogState(() => chosenPoint = point);
+                              },
+                            ),
+                            children: [
+                              TileLayer(
+                                urlTemplate:
+                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                userAgentPackageName: 'com.plim.app',
+                              ),
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    point: chosenPoint,
+                                    width: 48,
+                                    height: 56,
+                                    child: const Icon(
+                                      Icons.location_pin,
+                                      color: Colors.red,
+                                      size: 48,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'A localização só será salva quando você confirmar.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('Cancelar'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        Navigator.of(dialogContext).pop(chosenPoint),
+                    icon: const Icon(Icons.check),
+                    label: const Text('Confirmar localização'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+
+      if (!mounted || selectedPoint == null) return;
+      setState(() {
+        _latitude = selectedPoint.latitude;
+        _longitude = selectedPoint.longitude;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Localização do estabelecimento selecionada.'),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _gettingLocation = false);
+    }
+  }
+
+  void _clearLocation() {
+    setState(() {
+      _latitude = null;
+      _longitude = null;
+    });
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     if (_businessCategory == null) {
@@ -204,6 +348,8 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
           logoUrl: _logoUrl,
           instagramUsername: _instagramController.text.trim(),
           tiktokUsername: _tiktokController.text.trim(),
+          latitude: _latitude,
+          longitude: _longitude,
         );
 
         if (!mounted) return;
@@ -242,7 +388,8 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
       // somente se algum desses dados foi informado.
       if ((_logoUrl ?? '').trim().isNotEmpty ||
           _instagramController.text.trim().isNotEmpty ||
-          _tiktokController.text.trim().isNotEmpty) {
+          _tiktokController.text.trim().isNotEmpty ||
+          _latitude != null && _longitude != null) {
         await _companyService.updateCompany(
           category: _businessCategory,
           name: _nameController.text.trim(),
@@ -260,6 +407,8 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
           logoUrl: _logoUrl,
           instagramUsername: _instagramController.text.trim(),
           tiktokUsername: _tiktokController.text.trim(),
+          latitude: _latitude,
+          longitude: _longitude,
         );
       }
 
@@ -569,6 +718,48 @@ class _CompanySetupPageState extends State<CompanySetupPage> {
                   ),
                 ),
 
+                const SizedBox(height: 16),
+
+                // ==================================================
+                // LOCALIZAÇÃO DO ESTABELECIMENTO (OPCIONAL)
+                // ==================================================
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Localização do estabelecimento (opcional)', style: TextStyle(fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 6),
+                        Text(
+                          _latitude != null && _longitude != null
+                              ? 'Localização selecionada. Os clientes poderão abrir o mapa para encontrar o estabelecimento.'
+                              : 'Abra o mapa, confira o alfinete e toque no endereço correto do estabelecimento. A localização atual do dispositivo é apenas o ponto inicial.',
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: _gettingLocation || _saving ? null : _setCurrentLocation,
+                              icon: _gettingLocation
+                                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Icon(Icons.my_location),
+                              label: Text(_gettingLocation ? 'Obtendo localização...' : _latitude == null ? 'Escolher no mapa' : 'Alterar no mapa'),
+                            ),
+                            if (_latitude != null && _longitude != null)
+                              TextButton.icon(
+                                onPressed: _saving ? null : _clearLocation,
+                                icon: const Icon(Icons.delete_outline),
+                                label: const Text('Remover'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 16),
 
                 // ==================================================

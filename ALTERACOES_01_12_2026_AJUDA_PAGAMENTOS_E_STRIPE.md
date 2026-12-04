@@ -3,11 +3,11 @@
 ## Ajuda da empresa
 - Incluída orientação para conectar a conta Stripe e concluir o cadastro, incluindo dados bancários e possíveis validações de identidade solicitadas pela Stripe.
 - Explicado que a conta conectada é necessária para processar pagamentos e receber os repasses.
-- Explicada a comissão de 2% do Plim por pagamento aprovado, com exemplo de uma venda de R$ 100,00: R$ 2,00 de comissão e R$ 98,00 destinados à empresa.
+- Explicadas as comissões por meio de pagamento: Pix 2%; cartão 7% + R$ 0,39, com exemplos de distribuição do valor da venda.
 
 ## Ajuda do cliente
 - Incluídas orientações para escanear o QR Code de cobrança e conferir empresa e valor.
-- Explicado o fluxo de pagamento por Pix e por cartão quando disponível.
+- Explicado o fluxo de pagamento por Pix e por cartão, incluindo a opção de salvar o cartão na Stripe para próximas compras.
 - Orientado aguardar a confirmação e evitar pagamentos duplicados.
 - Incluída orientação para consultar o status na área de pagamentos.
 

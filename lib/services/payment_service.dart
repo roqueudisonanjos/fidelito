@@ -23,14 +23,23 @@ class PaymentService {
     return Map<String, dynamic>.from(data['session'] as Map);
   }
 
+  Future<Map<String, dynamic>> createStaticQrPaymentSession({required String code, required int amountCents}) async {
+    final result = await _db.functions.invoke('create-stripe-payment-qr', body: {
+      'static_qr_code': code,
+      'amount_cents': amountCents,
+    });
+    final data = _functionData(result, 'Não foi possível iniciar a cobrança deste QR Code permanente.');
+    return Map<String, dynamic>.from(data['session'] as Map);
+  }
+
   Future<Map<String, dynamic>> getPaymentQrSession(String token) async {
     final result = await _db.functions.invoke('get-stripe-payment-qr', body: {'token': token});
     final data = _functionData(result, 'Não foi possível consultar esta cobrança.');
     return Map<String, dynamic>.from(data['session'] as Map);
   }
 
-  Future<Map<String, dynamic>> createPaymentForQr(String token, {required String paymentMethod, required bool earnPoints}) async {
-    final result = await _db.functions.invoke('create-stripe-pix-payment', body: {'token': token, 'payment_method': paymentMethod, 'earn_points': earnPoints});
+  Future<Map<String, dynamic>> createPaymentForQr(String token, {required String paymentMethod, required bool earnPoints, bool saveCard = false}) async {
+    final result = await _db.functions.invoke('create-stripe-pix-payment', body: {'token': token, 'payment_method': paymentMethod, 'earn_points': earnPoints, 'save_card': saveCard});
     final data = _functionData(result, 'Não foi possível iniciar o pagamento.');
     return Map<String, dynamic>.from(data['payment'] as Map);
   }

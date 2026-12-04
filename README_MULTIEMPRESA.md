@@ -20,3 +20,17 @@ Leia `MIGRACAO_E_TESTES.md` antes de implantar. O SQL está em `supabase/migrati
 
 - Pagamento com cartão desativado por enquanto na tela de pagamento do cliente. A condição central está em `AppConfig.cardPaymentsEnabled` (`false`); quando o fluxo nativo Android/iOS estiver pronto e validado, basta habilitar a flag.
 - A empresa pode adicionar pontos manualmente diretamente no detalhe de cada cliente, em **Meus clientes**. A operação utiliza a função segura `award_customer_points`, que atualiza o saldo e registra a transação no histórico. A função está definida na migração `20261114000100_profile_location_and_manual_points.sql`; execute-a no Supabase caso ainda não tenha sido aplicada.
+
+## Pagamentos por Pix e cartão (Stripe)
+
+- Pix: comissão do Plim de 2% sobre a cobrança.
+- Cartão: comissão do Plim de 7% + R$ 0,39 por cobrança. O valor é calculado no backend e descontado da parte destinada à empresa via `application_fee_amount`.
+- Cartão salvo: o cliente precisa marcar explicitamente a opção de salvar. O Plim cria/vincula um Customer da Stripe e usa `setup_future_usage=off_session`; PaymentSheet recebe o Customer e uma chave efêmera para apresentar cartões salvos em compras futuras. O Plim armazena apenas o ID do Customer, nunca PAN ou CVC.
+
+Para publicar a funcionalidade:
+1. Execute a migration `20261201000500_stripe_saved_cards.sql` no Supabase.
+2. Publique novamente a Edge Function `create-stripe-pix-payment`.
+3. Compile o aplicativo com `STRIPE_PUBLISHABLE_KEY` e mantenha `STRIPE_SECRET_KEY` configurada nos Supabase Secrets.
+4. Configure o webhook Stripe para receber `payment_intent.succeeded`, `payment_intent.payment_failed` e `payment_intent.canceled`.
+
+A opção de cartão fica habilitada em `AppConfig.cardPaymentsEnabled`. A Stripe PaymentSheet requer execução em plataforma compatível e a chave pública configurada.
